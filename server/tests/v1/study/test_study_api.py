@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import text
@@ -135,6 +136,61 @@ async def test_leave_preserves_review_and_rejoin_restores_stats(backend, student
     assert (await client.get(base)).json()["readingTasks"][0]["myStats"] == before
     assert (await client.post(f"{base}/1:addToLearning", json={"defId": 2})).status_code == 204
     assert (await client.get("/v1/study/overview")).json()["totalCount"] == 1
+
+
+@pytest.mark.parametrize("action", ["leave", "delete"])
+async def test_existing_reading_window_keeps_heartbeat_but_cannot_reenter(backend, reading_member, action):
+    """退班或删班后，旧窗口仍能心跳，新窗口不能进入或接管计时。"""
+    student_session, _ = reading_member
+    client = backend.client
+    task = "/v1/classes/1/readingTasks/1"
+    window = {"windowId": str(uuid4())}
+    assert (await client.post(f"{task}:enter", json=window)).status_code == 204
+    if action == "leave":
+        assert (await client.post("/v1/classes/1:leave")).status_code == 204
+    else:
+        client.cookies.set(SESSION_COOKIE_NAME, "reading-owner")
+        assert (await client.delete("/v1/classes/1")).status_code == 204
+        client.cookies.set(SESSION_COOKIE_NAME, student_session)
+
+    denied = await client.post(f"{task}:enter", json={"windowId": str(uuid4())})
+    assert denied.status_code == 404 and denied.json()["detail"]["code"] == "READING_TASK_NOT_FOUND"
+    assert (await client.post(f"{task}:heartbeat", json=window)).status_code == 204
+
+
+async def test_only_owner_can_delete_class_and_review_survives(backend, reading_member):
+    student_session, invite_code = reading_member
+    client = backend.client
+    classroom = "/v1/classes/1"
+    assert (await client.delete(classroom)).status_code == 403
+
+    other = await client.post(
+        "/v1/auth/register",
+        json={"log_id": "other-teacher", "password": "password123", "role": 2},
+    )
+    assert other.status_code == 200, other.text
+    client.cookies.clear()
+    client.cookies.set(SESSION_COOKIE_NAME, other.cookies[SESSION_COOKIE_NAME])
+    denied = await client.delete(classroom)
+    assert denied.status_code == 404 and denied.json()["detail"]["code"] == "CLASS_NOT_FOUND"
+
+    client.cookies.set(SESSION_COOKIE_NAME, "reading-owner")
+    assert (await client.get(classroom)).json()["member_count"] == 1
+    deleted = await client.delete(classroom)
+    assert deleted.status_code == 204 and not deleted.content
+    assert (await client.delete(classroom)).status_code == 404
+    assert (await client.get("/v1/classes")).json() == []
+    assert (await client.get(f"{classroom}/readingTasks/1/studentStats")).status_code == 404
+    assert (await client.post(f"{classroom}:createJoinLink", json={})).status_code == 404
+
+    client.cookies.set(SESSION_COOKIE_NAME, student_session)
+    expired = await client.post("/v1/classes:join", json={"invite_code": invite_code})
+    assert expired.status_code == 404 and expired.json()["detail"]["code"] == "INVITE_NOT_FOUND"
+    await assert_task_hidden_and_card_reviewable(client)
+    async with backend.engine.connect() as db:
+        assert await db.scalar(text("SELECT deleted_at FROM classes WHERE id = 1")) is not None
+        card = await db.execute(text("SELECT source_task_id, source_article_id, repetitions FROM learning_cards"))
+        assert card.one() == (1, 1, 1)
 
 
 async def add_card(engine, student, sense, queue=0):

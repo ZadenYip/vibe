@@ -6,7 +6,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, errorMessage, formatDate, type ClassRoom, type ReadingTask, taskIdFromName } from '../../services/api'
 import { ErrorPanel, Pagination, LoadingScreen } from '../../components/common/ui'
 import ClassInvitation from './ClassInvitation'
-import LeaveClass from './LeaveClass'
+import ClassRemoval from './ClassRemoval'
 
 export default function ClassPage() {
   const { classId: classIdParam } = useParams()
@@ -20,7 +20,8 @@ export default function ClassPage() {
 }
 
 function ClassDetail({ classId, currentPage }: { classId: number; currentPage: number }) {
-  const student = useAuth().user?.role === 1
+  const { user } = useAuth()
+  const student = user?.role === 1
   const navigate = useNavigate()
   const [classroom, setClassroom] = useState<(ClassRoom & { member_count: number }) | null>(null)
   const [tasks, setTasks] = useState<ReadingTask[]>([])
@@ -73,12 +74,13 @@ function ClassDetail({ classId, currentPage }: { classId: number; currentPage: n
               </div>
               {classroom?.description && <p>{classroom.description}</p>}
             </div>
-            {student && classroom && <LeaveClass classroom={classroom} />}
-            {!student && classroom && <div className="class-actions">
+            {student && classroom && <ClassRemoval classroom={classroom} action="leave" />}
+            {classroom && user?.role === 2 && classroom.teacher_id === user.id && <div className="class-actions">
               <ClassInvitation classroom={classroom} />
               <Button type="primary" onClick={openDraft} disabled={creatingDraft}>
                 <span aria-hidden="true">＋</span> {creatingDraft ? '正在打开草稿…' : '布置阅读任务'}
               </Button>
+              <ClassRemoval classroom={classroom} action="delete" disabled={creatingDraft} />
             </div>}
           </div>
           <section className="section-block task-list-section">

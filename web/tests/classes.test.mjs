@@ -33,7 +33,7 @@ async function checkLayout(page) {
   assert.deepEqual(issues, [])
 }
 
-test('学生退出班级（模拟接口）', async t => {
+test('学生退班与教师删班（模拟接口）', async t => {
   const browser = await chromium.launch()
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
@@ -41,7 +41,7 @@ test('学生退出班级（模拟接口）', async t => {
   const dialog = page.getByRole('dialog')
   const button = name => page.getByRole('button', { name, exact: true })
   const errors = [], requests = []
-  const pending = Promise.withResolvers()
+  let pending
   let user = { id: 1, role: 2 }
   let status = 403, lists = 0
   page.on('pageerror', error => errors.push(error.message))
@@ -82,9 +82,12 @@ test('学生退出班级（模拟接口）', async t => {
   await t.test('教师不能退班，学生可以用键盘打开和取消', async () => {
     await openClass()
     assert.equal(await button('退出班级').count(), 0)
+    await button('删除班级').waitFor()
+    await checkLayout(page)
     user = { id: 2, role: 1 }
     await openClass()
     assert.equal(await button('邀请学生').count(), 0)
+    assert.equal(await button('删除班级').count(), 0)
     await button('退出班级').press('Enter')
     await dialog.getByText(classroom.name).waitFor()
     assert.match(await dialog.innerText(), /无法访问.*阅读任务.*学习卡.*复习/)
@@ -98,6 +101,8 @@ test('学生退出班级（模拟接口）', async t => {
   })
 
   await t.test('退班失败提示原因，关闭后清除错误', async () => {
+    user = { id: 2, role: 1 }
+    await openClass()
     await button('退出班级').click()
     await button('确认退出').click()
     await dialog.getByText('你不是该班级成员').waitFor()
@@ -108,20 +113,50 @@ test('学生退出班级（模拟接口）', async t => {
     assert.equal(await dialog.getByRole('alert').count(), 0)
     status = 404
     await button('确认退出').click()
-    await dialog.getByText(/班级不存在或已删除/).waitFor()
+    await dialog.getByText(/班级不存在或无权访问/).waitFor()
     assert.equal(lists, 0)
-    assert.equal(requests.length, 2)
+    assert.deepEqual(requests, Array(2).fill(['POST', '/v1/classes/12:leave', null]))
     await button('取消').click()
     await dialog.waitFor({ state: 'hidden' })
   })
 
-  await t.test('窄屏确认期间禁止重复提交，成功后重新加载列表', async () => {
-    await page.setViewportSize({ width: 320, height: 640 })
-    status = 204
-    await button('退出班级').click()
-    await button('确认退出').waitFor()
+  await t.test('只有所属教师可删除，提示影响，取消不发请求，404 保留弹窗', async () => {
+    requests.length = 0
+    user = { id: 3, role: 2 }
+    await openClass()
+    assert.equal(await button('删除班级').count(), 0)
+    assert.equal(await button('退出班级').count(), 0)
+    user = { id: 1, role: 2 }
+    await openClass()
+    await button('删除班级').press('Enter')
+    await dialog.getByText(classroom.name).waitFor()
+    assert.match(await dialog.innerText(), /无法访问.*邀请链接和邀请码.*失效.*学习卡.*保留.*无法恢复/)
     await checkLayout(page)
-    await button('确认退出').press('Enter')
+    await button('取消').click()
+    await dialog.waitFor({ state: 'hidden' })
+    assert.deepEqual(requests, [])
+    status = 404
+    await button('删除班级').click()
+    await button('确认删除').click()
+    await dialog.getByText(/班级不存在或无权访问/).waitFor()
+    assert.equal(lists, 0)
+    assert.deepEqual(requests, [['DELETE', '/v1/classes/12', null]])
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+  })
+
+  await page.setViewportSize({ width: 320, height: 640 })
+  async function confirmOnce(verb, expected) {
+    await openClass()
+    await checkLayout(page)
+    const previousLists = lists
+    requests.length = 0
+    pending = Promise.withResolvers()
+    status = 204
+    await button(verb + '班级').click()
+    await button('确认' + verb).waitFor()
+    await checkLayout(page)
+    await button('确认' + verb).press('Enter')
     await dialog.locator('.ant-btn-loading').waitFor()
     await page.keyboard.press('Enter')
     await page.keyboard.press('Escape')
@@ -129,9 +164,19 @@ test('学生退出班级（模拟接口）', async t => {
     pending.resolve()
     await page.getByText('还没有班级').waitFor()
     assert.equal(page.url(), origin + '/')
-    assert.equal(lists, 1)
-    assert.deepEqual(requests, Array(3).fill(['POST', '/v1/classes/12:leave', null]))
+    assert.equal(lists, previousLists + 1)
+    assert.deepEqual(requests, [expected])
     await checkLayout(page)
+  }
+
+  await t.test('窄屏退班禁止重复提交，成功后重新加载列表', async () => {
+    user = { id: 2, role: 1 }
+    await confirmOnce('退出', ['POST', '/v1/classes/12:leave', null])
+  })
+
+  await t.test('窄屏删班禁止重复提交，成功后重新加载列表', async () => {
+    user = { id: 1, role: 2 }
+    await confirmOnce('删除', ['DELETE', '/v1/classes/12', null])
   })
   assert.deepEqual(errors, [])
 })

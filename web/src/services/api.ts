@@ -136,6 +136,8 @@ export const api = {
     request<boolean>('/classes:join', 'POST', { invite_code: code, passphrase: passphrase || null }, 15_000),
   leaveClass: (classId: number) =>
     request<void>(`/classes/${classId}:leave`, 'POST', undefined, 15_000),
+  deleteClass: (classId: number) =>
+    request<void>(`/classes/${classId}`, 'DELETE', undefined, 15_000),
   tasks: (classId: number, page: number) =>
     request<Page<{ readingTasks: ReadingTask[] }>>(`/classes/${classId}/readingTasks?page=${page}`),
   getOrCreateDraft: (classId: number) =>
