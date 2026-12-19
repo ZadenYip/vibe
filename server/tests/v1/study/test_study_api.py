@@ -3,6 +3,8 @@ from datetime import UTC, datetime
 import pytest
 from sqlalchemy import text
 
+from v1.auth.roles import Role
+from v1.auth.session import SESSION_COOKIE_NAME, UserSession
 from v1.study import router
 
 pytestmark = pytest.mark.anyio
@@ -71,6 +73,68 @@ async def test_lookup_to_review_preserves_selected_sense(backend, student):
             FROM learning_cards c JOIN review_logs r ON r.card_id = c.id
         """))
         assert result.one() == (student, 1, 1, 1, 3, 1500)
+
+
+@pytest.fixture
+async def reading_member(backend, student):
+    """为已有阅读任务的教师建立独立会话，学生通过接口查词并建卡。"""
+    client = backend.client
+    student_session = client.cookies[SESSION_COOKIE_NAME]
+    await backend.redis.set("reading-owner", UserSession(user_id=1, role=Role.TEACHER).model_dump_json())
+    client.cookies.clear()
+    client.cookies.set(SESSION_COOKIE_NAME, "reading-owner")
+    invite = await client.post("/v1/classes/1:createJoinLink", json={})
+    assert invite.status_code == 201, invite.text
+
+    client.cookies.set(SESSION_COOKIE_NAME, student_session)
+    task = "/v1/classes/1/readingTasks/1"
+    lookup = await client.post(f"{task}:lookupWord", json={"word": "read"})
+    assert lookup.status_code == 200, lookup.text
+    added = await client.post(f"{task}:addToLearning", json={"defId": 2})
+    assert added.status_code == 204, added.text
+    return student_session, invite.json()["invite_code"]
+
+
+async def assert_task_hidden_and_card_reviewable(client):
+    assert (await client.get("/v1/classes")).json() == []
+    assert (await client.get("/v1/classes/1")).status_code == 404
+    task = "/v1/classes/1/readingTasks/1"
+    assert (await client.get(f"{task}?view=FULL")).status_code == 404
+    assert (await client.post(f"{task}:lookupWord", json={"word": "read"})).status_code == 404
+    assert (await client.post(f"{task}:addToLearning", json={"defId": 1})).status_code == 404
+    draw = await client.post("/v1/study:draw", json={"mode": "normal"})
+    card = draw.json()["card"]
+    assert card["senseId"] == 2
+    reviewed = await client.post(
+        "/v1/study:review", json={"cardId": card["cardId"], "rating": 3, "durationMs": 1500}
+    )
+    assert reviewed.status_code == 204, reviewed.text
+
+
+async def test_leave_preserves_review_and_rejoin_restores_stats(backend, student, reading_member):
+    student_session, invite_code = reading_member
+    client = backend.client
+    base = "/v1/classes/1/readingTasks"
+    before = (await client.get(base)).json()["readingTasks"][0]["myStats"]
+    assert before["lookupCount"] == before["newSenseCount"] == 1
+    left = await client.post("/v1/classes/1:leave")
+    assert left.status_code == 204 and not left.content
+    assert (await client.post("/v1/classes/1:leave")).status_code == 403
+    await assert_task_hidden_and_card_reviewable(client)
+
+    client.cookies.set(SESSION_COOKIE_NAME, "reading-owner")
+    assert (await client.post("/v1/classes/1:leave")).status_code == 403
+    stats = (await client.get(f"{base}/1/studentStats")).json()["studentStats"]
+    assert len(stats) == 1
+    assert stats[0]["studentId"] == student and stats[0]["hasLeftClass"] is True
+    assert stats[0]["lookupCount"] == stats[0]["newSenseCount"] == 1
+
+    client.cookies.set(SESSION_COOKIE_NAME, student_session)
+    joined = await client.post("/v1/classes:join", json={"invite_code": invite_code})
+    assert joined.status_code == 200 and joined.json() is True
+    assert (await client.get(base)).json()["readingTasks"][0]["myStats"] == before
+    assert (await client.post(f"{base}/1:addToLearning", json={"defId": 2})).status_code == 204
+    assert (await client.get("/v1/study/overview")).json()["totalCount"] == 1
 
 
 async def add_card(engine, student, sense, queue=0):

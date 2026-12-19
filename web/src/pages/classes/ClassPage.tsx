@@ -6,6 +6,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, errorMessage, formatDate, type ClassRoom, type ReadingTask, taskIdFromName } from '../../services/api'
 import { ErrorPanel, Pagination, LoadingScreen } from '../../components/common/ui'
 import ClassInvitation from './ClassInvitation'
+import LeaveClass from './LeaveClass'
 
 export default function ClassPage() {
   const { classId: classIdParam } = useParams()
@@ -72,6 +73,7 @@ function ClassDetail({ classId, currentPage }: { classId: number; currentPage: n
               </div>
               {classroom?.description && <p>{classroom.description}</p>}
             </div>
+            {student && classroom && <LeaveClass classroom={classroom} />}
             {!student && classroom && <div className="class-actions">
               <ClassInvitation classroom={classroom} />
               <Button type="primary" onClick={openDraft} disabled={creatingDraft}>
