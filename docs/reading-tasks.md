@@ -2,7 +2,7 @@
 
 更新日期：2026-12-20
 
-**先读[阅读任务交接](reading-tasks/handoff.md#本轮交接)**，核对分支和进度。模型相关工作见[模型功能验收](reading-tasks/handoff.md#模型功能验收)，服务就绪后的检查见[待联调验收](reading-tasks/handoff.md#待联调验收)。
+先读[阅读任务交接](reading-tasks/handoff.md#本轮交接)核对开发进度。后续统一验收时直接打开[手工验收清单](reading-tasks/manual-acceptance.md)，按编号记录结果。
 
 老师在班级发布阅读任务，学生打开任务查看要求，点击「开始阅读」后加载正文并计时。学生可以选词查词典，按释义加入学习，在个人学习页翻卡并评分。完整词库导入和端到端验收仍待完成。
 
@@ -26,7 +26,8 @@
 | [接口约定](reading-tasks/api.md) | 草稿、发布、查询、查词、加入学习、统计和复习的接口契约 |
 | [代码结构](reading-tasks/code-structure.md) | 阅读任务首期服务端、前端、数据库与测试代码的目录规划 |
 | [个人学习与复习](reading-tasks/review.md) | 个人学习概览、词典例句、FSRS 队列、评分和复习验收 |
-| [阅读模块验收](reading-tasks/acceptance.md) | 浏览器流程与接口验收场景 |
+| [手工验收清单](reading-tasks/manual-acceptance.md) | 从建班到复习的操作步骤、预期结果、模型质量抽查和问题记录 |
+| [接口与边界检查](reading-tasks/acceptance.md) | 自动保存、并发、权限、计时、统计和复习的补充验证 |
 | [完整词典导入](reading-tasks/dictionary-import.md) | 文件离线检查、独立数据库试运行和导入核验 |
 
 ## 当前实现状态
