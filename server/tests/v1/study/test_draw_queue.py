@@ -17,7 +17,7 @@ def db():
     connection.executescript("""
         CREATE TABLE learning_cards (
             id INTEGER PRIMARY KEY, student_id, queue, due, created_at,
-            sense_id DEFAULT 1, target_word DEFAULT 'read'
+            sense_id DEFAULT 1, target_word DEFAULT 'read', repetitions DEFAULT 0
         );
         CREATE TABLE definitions (def_id, word_pos_id, def_src, def_tgt);
         CREATE TABLE word_poses (pose_id, word_id, part_of_speech);

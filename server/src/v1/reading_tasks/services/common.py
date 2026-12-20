@@ -62,7 +62,14 @@ class ReadingTaskQuerySvc:
             if student_id is not None:
                 item = StudentTaskSummary(**item.model_dump(), myStats=counts(stat))
             items.append(item)
-        return TaskPage(readingTasks=items, page=page, totalPages=total_pages)
+        class_count = None
+        if student_id is not None:
+            class_count = await self._repo.count_class_senses(
+                class_id=class_id, student_id=student_id
+            )
+        return TaskPage(
+            readingTasks=items, page=page, totalPages=total_pages, myClassNewSenseCount=class_count
+        )
 
     async def published(self, class_id: int, task_id: int, user: UserSession):
         try:

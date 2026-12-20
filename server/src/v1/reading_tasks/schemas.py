@@ -97,6 +97,7 @@ class Page(BaseModel):
 
 class TaskPage(Page):
     readingTasks: list[StudentTaskSummary | PublishedTaskSummary]
+    myClassNewSenseCount: int | None = Field(default=None, ge=0)
 
 
 class StudentStats(ReadingCounts):

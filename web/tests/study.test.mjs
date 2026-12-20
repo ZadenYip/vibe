@@ -5,6 +5,11 @@ import { chromium } from 'playwright-core'
 
 const origin = 'https://study.test'
 const overview = { totalCount: 1, dueCount: 0, newCount: 0, earlyCount: 1 }
+const generatedExamples = [
+  { sentence: 'We ate lunch on the river bank.', targetForm: 'bank', translation: '我们在河岸上吃午饭。' },
+  { sentence: 'The banks of this river are green.', targetForm: 'banks', translation: '这条河的两岸是绿色的。' },
+  { sentence: 'A boat stopped near the muddy bank.', targetForm: 'bank', translation: '一条船停在泥泞的河岸边。' },
+]
 const card = {
   cardId: 7, senseId: 12,
   content: {
@@ -46,6 +51,7 @@ test('学习概览与连续取卡（仅使用本地构建和模拟接口）', as
   let counts = overview
   let draw = route => route.fulfill({ json: { card } })
   let review
+  let generate
   page.on('pageerror', err => errors.push(err.message))
   await page.route('**/*', route => {
     const request = route.request()
@@ -54,6 +60,7 @@ test('学习概览与连续取卡（仅使用本地构建和模拟接口）', as
     const path = url.pathname
     if (path === '/v1/auth/me') return route.fulfill({ json: { id: 1, role: 1 } })
     if (path === '/v1/study/overview') return route.fulfill({ json: counts })
+    if (path === '/v1/study:generateExamples') return generate(route)
     if (path === '/v1/study:draw') {
       draws.push(request.postDataJSON())
       return draw(route)
@@ -162,7 +169,78 @@ test('学习概览与连续取卡（仅使用本地构建和模拟接口）', as
     assert.equal(await button('开始学习').count(), 0)
   })
 
+  const withExamples = (items = generatedExamples) => route => route.fulfill({ json: {
+    card: { ...card, content: { ...card.content, generatedExamples: items, canGenerate: true } },
+  } })
+  await scenario('按义项高亮一句，翻面展开译文、其他例句与词典，重生成失败不影响评分', '/study', async () => {
+    draw = withExamples()
+    await button('开始学习').press('Enter')
+    await page.locator('mark').waitFor()
+    assert.deepEqual(await page.locator('mark').allTextContents(), ['bank'])
+    assert.equal(await page.getByText(generatedExamples[0].translation).count(), 0)
+    assert.equal(await page.getByText('Example 1').count(), 0)
+    assert.equal(await button('重新生成例句').count(), 0)
+    await checkLayout(page)
+    await button('查看答案').press('Enter')
+    await visible(generatedExamples[0].translation)
+    await button('查看更多例句').press('Enter')
+    await visible(generatedExamples[2].translation)
+    assert.deepEqual(await page.locator('mark').allTextContents(), ['bank', 'banks', 'bank'])
+    await button('查看词典例句').press('Enter')
+    await visible('译文 4')
+    await checkLayout(page)
+    await button('收起词典例句').press('Enter')
+    generate = route => {
+      assert.deepEqual(route.request().postDataJSON(), { cardId: 7, regenerate: true })
+      return route.fulfill({ status: 503, json: { detail: { message: '生成暂时不可用' } } })
+    }
+    await button('重新生成例句').press('Enter')
+    await visible('生成暂时不可用')
+    await visible(generatedExamples[0].translation)
+    const delayed = Promise.withResolvers()
+    generate = async route => {
+      await delayed.promise
+      await route.fulfill({ json: { generatedExamples } })
+    }
+    await button('重新生成例句').click()
+    await page.locator('.study-examples .ant-btn-loading').waitFor()
+    draw = route => route.fulfill({ json: { card } })
+    await button('忘记了').click()
+    await visible('Example 1')
+    delayed.resolve()
+    await button('查看答案').waitFor()
+    assert.equal(await page.locator('mark').count(), 0)
+    assert.equal(reviews.length, 1)
+  })
+
   await page.setViewportSize({ width: 320, height: 640 })
+  await scenario('窄屏旧卡手动生成，正在生成时可继续评分，成功后保留词典', '/study', async () => {
+    draw = withExamples([])
+    await button('开始学习').click()
+    await button('查看答案').click()
+    await visible('译文 1')
+    generate = route => route.fulfill({ status: 409, json: { detail: { message: '例句正在生成，请稍后再试。' } } })
+    await button('生成简单例句').click()
+    await visible('例句正在生成，请稍后再试。')
+    await checkLayout(page)
+    const wait = Promise.withResolvers()
+    generate = async route => {
+      assert.deepEqual(route.request().postDataJSON(), { cardId: 7, regenerate: false })
+      await wait.promise
+      await route.fulfill({ json: { generatedExamples } })
+    }
+    await button('生成简单例句').click()
+    await page.locator('.study-examples .ant-btn-loading').waitFor()
+    assert.ok(await button('记住了').isEnabled())
+    wait.resolve()
+    await visible(generatedExamples[0].translation)
+    await button('查看更多例句').click()
+    await button('查看词典例句').click()
+    await visible('译文 4')
+    await checkLayout(page)
+    await button('结束学习').click()
+    assert.equal(reviews.length, 0)
+  })
   await scenario('窄屏空概览、无例句与手动结束', '/study', async () => {
     await visible('当前待学习 1 张')
     counts = { ...counts, totalCount: 0 }

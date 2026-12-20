@@ -45,7 +45,7 @@ def postgres_container() -> Iterator[PostgresContainer]:
     scripts = Path(__file__).resolve().parents[2] / "docker" / "pg" / "init-scripts"
     container = PostgresContainer("postgres:18.6-alpine", driver="psycopg")
     # Keep local demo accounts out of the isolated test database.
-    for name in ("000_schema.sql", "001_learning.sql", "002_review.sql"):
+    for name in ("000_schema.sql", "001_learning.sql", "002_review.sql", "003_generated_examples.sql"):
         path = scripts / name
         if not path.is_file():
             raise FileNotFoundError(path)
@@ -124,7 +124,13 @@ async def app_backend(
 
 
 @pytest.fixture
-async def backend(app_backend: Backend) -> Backend:
+def no_external_model(monkeypatch):
+    for name in ("OPENAI_MODEL", "OPENAI_API_KEY", "OPENAI_BASE_URL", "EXAMPLES_REVIEW"):
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture
+async def backend(app_backend: Backend, no_external_model) -> Backend:
     async with app_backend.engine.begin() as connection:
         result = await connection.execute(
             text("SELECT tablename FROM pg_tables WHERE schemaname = :schema"),

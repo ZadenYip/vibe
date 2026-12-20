@@ -1,0 +1,224 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { chromium } from 'playwright-core'
+
+const origin = 'https://classes.test'
+const classroom = { id: 12, name: '高一英语阅读与写作进阶训练班', description: null, teacher_id: 1, member_count: 3 }
+
+async function checkLayout(page) {
+  const issues = await page.evaluate(() => {
+    const errors = []
+    if (document.documentElement.scrollWidth > innerWidth) errors.push('页面横向溢出')
+    for (const el of document.querySelectorAll('main *, [role=dialog] *')) {
+      if (!el.clientWidth || ![...el.childNodes].some(n => n.nodeType === 3 && n.data.trim())) continue
+      const rect = el.getBoundingClientRect()
+      if (parseFloat(getComputedStyle(el).fontSize) < 12 || rect.left < 0 || rect.right > innerWidth) {
+        errors.push(el.textContent)
+      }
+    }
+    const actions = [...document.querySelectorAll('.class-summary > *, .class-heading button, .ant-modal-footer button')]
+    for (const [index, button] of actions.entries()) {
+      const a = button.getBoundingClientRect()
+      for (const other of actions.slice(index + 1)) {
+        if (button.closest('main') !== other.closest('main')) continue
+        const b = other.getBoundingClientRect()
+        if (Math.max(a.left - b.right, b.left - a.right, a.top - b.bottom, b.top - a.bottom) < 4) {
+          errors.push(button.textContent + ' 紧贴 ' + other.textContent)
+        }
+      }
+    }
+    return errors
+  })
+  assert.deepEqual(issues, [])
+}
+
+test('班级累计数、学生退班与教师删班（模拟接口）', async t => {
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  page.setDefaultTimeout(5000)
+  const dialog = page.getByRole('dialog')
+  const button = name => page.getByRole('button', { name, exact: true })
+  const errors = [], requests = []
+  let pending
+  let user = { id: 1, role: 2 }
+  let status = 403, lists = 0
+  page.on('pageerror', error => errors.push(error.message))
+  await page.route('**/*', async route => {
+    const request = route.request()
+    const { origin: host, pathname } = new URL(request.url())
+    if (host !== origin) return route.abort()
+    if (pathname === '/v1/auth/me') return route.fulfill({ json: user })
+    if (pathname.startsWith('/v1/') && request.method() !== 'GET') {
+      requests.push([request.method(), pathname, request.postData()])
+      if (status === 204) {
+        await pending.promise
+        return route.fulfill({ status: 204 })
+      }
+      const detail = status === 403
+        ? { code: 'FORBIDDEN', message: '你不是该班级成员' }
+        : { code: 'CLASS_NOT_FOUND', message: '班级不存在' }
+      return route.fulfill({ status, json: { detail } })
+    }
+    if (pathname === '/v1/classes/12') return route.fulfill({ json: classroom })
+    if (pathname === '/v1/classes/12/readingTasks') {
+      return route.fulfill({ json: { readingTasks: [], page: 1, totalPages: 0,
+        ...(user.role === 1 && { myClassNewSenseCount: 0 }),
+      } })
+    }
+    if (pathname === '/v1/classes') {
+      lists++
+      return route.fulfill({ json: [] })
+    }
+    const file = request.isNavigationRequest() ? '/index.html' : pathname
+    if (!/^\/(index\.html|favicon\.svg|assets\/[\w.-]+)$/.test(file)) return route.abort()
+    return route.fulfill({ path: fileURLToPath(new URL('../dist' + file, import.meta.url)) })
+  })
+
+  async function openClass() {
+    await page.goto(origin + '/classes/12')
+    await page.getByText('暂无已发布任务').waitFor()
+    assert.equal(await page.getByText('我在本班累计新增 0 个释义').count(), user.role === 1 ? 1 : 0)
+  }
+
+  await t.test('教师不能退班，学生可以用键盘打开和取消', async () => {
+    await openClass()
+    assert.equal(await button('退出班级').count(), 0)
+    await button('删除班级').waitFor()
+    await checkLayout(page)
+    user = { id: 2, role: 1 }
+    await openClass()
+    assert.equal(await button('邀请学生').count(), 0)
+    assert.equal(await button('删除班级').count(), 0)
+    await button('退出班级').press('Enter')
+    await dialog.getByText(classroom.name).waitFor()
+    assert.match(await dialog.innerText(), /无法访问.*阅读任务.*学习卡.*复习/)
+    await checkLayout(page)
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    await button('退出班级').click()
+    await button('取消').click()
+    await dialog.waitFor({ state: 'hidden' })
+    assert.deepEqual(requests, [])
+  })
+
+  await t.test('退班失败提示原因，关闭后清除错误', async () => {
+    user = { id: 2, role: 1 }
+    await openClass()
+    await button('退出班级').click()
+    await button('确认退出').click()
+    await dialog.getByText('你不是该班级成员').waitFor()
+    await button('取消').click()
+    await dialog.waitFor({ state: 'hidden' })
+    await button('退出班级').click()
+    await dialog.waitFor()
+    assert.equal(await dialog.getByRole('alert').count(), 0)
+    status = 404
+    await button('确认退出').click()
+    await dialog.getByText(/班级不存在或无权访问/).waitFor()
+    assert.equal(lists, 0)
+    assert.deepEqual(requests, Array(2).fill(['POST', '/v1/classes/12:leave', null]))
+    await button('取消').click()
+    await dialog.waitFor({ state: 'hidden' })
+  })
+
+  await t.test('只有所属教师可删除，提示影响，取消不发请求，404 保留弹窗', async () => {
+    requests.length = 0
+    user = { id: 3, role: 2 }
+    await openClass()
+    assert.equal(await button('删除班级').count(), 0)
+    assert.equal(await button('退出班级').count(), 0)
+    user = { id: 1, role: 2 }
+    await openClass()
+    await button('删除班级').press('Enter')
+    await dialog.getByText(classroom.name).waitFor()
+    assert.match(await dialog.innerText(), /无法访问.*邀请链接和邀请码.*失效.*学习卡.*保留.*无法恢复/)
+    await checkLayout(page)
+    await button('取消').click()
+    await dialog.waitFor({ state: 'hidden' })
+    assert.deepEqual(requests, [])
+    status = 404
+    await button('删除班级').click()
+    await button('确认删除').click()
+    await dialog.getByText(/班级不存在或无权访问/).waitFor()
+    assert.equal(lists, 0)
+    assert.deepEqual(requests, [['DELETE', '/v1/classes/12', null]])
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+  })
+
+  await t.test('加载和失败时隐藏累计数，键盘重试及翻页后显示本人的班级累计数', async t => {
+    user = { id: 2, role: 1 }
+    const url = origin + '/v1/classes/12/readingTasks*'
+    const gate = Promise.withResolvers()
+    t.after(() => page.unroute(url))
+    let failed = true
+    await page.route(url, async route => {
+      if (failed) {
+        await gate.promise
+        return route.fulfill({ status: 503, json: { detail: { message: '任务暂不可用' } } })
+      }
+      const current = Number(new URL(route.request().url()).searchParams.get('page'))
+      const task = {
+        name: 'classes/12/readingTasks/' + current, title: '阅读任务 ' + current,
+        publishTime: '2026-12-19T12:00:00Z',
+        myStats: { readingDurationSeconds: 0, lookupCount: 0, newSenseCount: current },
+      }
+      return route.fulfill({ json: {
+        readingTasks: [task], page: current, totalPages: 2, myClassNewSenseCount: 3,
+      } })
+    })
+    await page.goto(origin + '/classes/12')
+    await page.getByText('正在读取班级任务').waitFor()
+    assert.equal(await page.getByText(/累计新增/).count(), 0)
+    gate.resolve()
+    await page.getByText('任务暂不可用').waitFor()
+    assert.equal(await page.getByText(/累计新增/).count(), 0)
+    failed = false
+    await page.getByRole('button', { name: /重\s*试/ }).press('Enter')
+    await page.getByText('我在本班累计新增 3 个释义').waitFor()
+    await checkLayout(page)
+    await page.locator('.ant-pagination-item-2').getByRole('button').press('Enter')
+    await page.getByText('阅读任务 2').waitFor()
+    await page.getByText('我在本班累计新增 3 个释义').waitFor()
+    await page.getByText(/查词 0 次 · 新增 2 个释义/).waitFor()
+    await page.setViewportSize({ width: 320, height: 640 })
+    await checkLayout(page)
+  })
+
+  await page.setViewportSize({ width: 320, height: 640 })
+  async function confirmOnce(verb, expected) {
+    await openClass()
+    await checkLayout(page)
+    const previousLists = lists
+    requests.length = 0
+    pending = Promise.withResolvers()
+    status = 204
+    await button(verb + '班级').click()
+    await button('确认' + verb).waitFor()
+    await checkLayout(page)
+    await button('确认' + verb).press('Enter')
+    await dialog.locator('.ant-btn-loading').waitFor()
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Escape')
+    assert.ok(await button('取消').isDisabled())
+    pending.resolve()
+    await page.getByText('还没有班级').waitFor()
+    assert.equal(page.url(), origin + '/')
+    assert.equal(lists, previousLists + 1)
+    assert.deepEqual(requests, [expected])
+    await checkLayout(page)
+  }
+
+  await t.test('窄屏退班禁止重复提交，成功后重新加载列表', async () => {
+    user = { id: 2, role: 1 }
+    await confirmOnce('退出', ['POST', '/v1/classes/12:leave', null])
+  })
+
+  await t.test('窄屏删班禁止重复提交，成功后重新加载列表', async () => {
+    user = { id: 1, role: 2 }
+    await confirmOnce('删除', ['DELETE', '/v1/classes/12', null])
+  })
+  assert.deepEqual(errors, [])
+})

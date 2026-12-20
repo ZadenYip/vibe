@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import and_, func, or_
+from sqlalchemy import and_, column, func, or_, table
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -9,6 +9,7 @@ from v1.classes.models import ClassMember
 from v1.reading_tasks.models import Article, ReadingStat, ReadingTask
 
 PAGE_SIZE = 10
+cards = table("learning_cards", column("student_id"), column("source_task_id"))
 
 
 class ReadingTaskRepo:
@@ -94,6 +95,14 @@ class ReadingTaskRepo:
             .limit(PAGE_SIZE)
         )
         return rows.all(), total_pages
+
+    async def count_class_senses(self, *, class_id: int, student_id: int) -> int:
+        result = await self._session.exec(
+            select(func.count()).select_from(cards)
+            .join(ReadingTask, col(ReadingTask.id) == cards.c.source_task_id)
+            .where(cards.c.student_id == student_id, col(ReadingTask.class_id) == class_id)
+        )
+        return result.one()
 
     async def list_student_stats(self, *, class_id: int, task_id: int, page: int):
         roster = (

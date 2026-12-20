@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { api, ApiError, errorMessage, type StudyCard } from '../../services/api'
 import { ErrorPanel, LoadingInline, Notice } from '../../components/common/ui'
 import { useAuth } from '../auth/AuthContext'
+import ReviewExamples from './ReviewExamples'
 import './study.css'
 
 export default function ReviewSession() {
@@ -12,7 +13,6 @@ export default function ReviewSession() {
   const [card, setCard] = useState<StudyCard>()
   const [round, setRound] = useState(0)
   const [answer, setAnswer] = useState(false)
-  const [expanded, setExpanded] = useState(false)
   const [saving, setSaving] = useState<number>()
   const [error, setError] = useState('')
   const start = useRef(0)
@@ -39,7 +39,6 @@ export default function ReviewSession() {
 
   function drawNext() {
     setCard(undefined)
-    setExpanded(false)
     setAnswer(false)
     setError('')
     setRound(n => n + 1)
@@ -71,7 +70,7 @@ export default function ReviewSession() {
       ? <Notice tone="error">{error}</Notice>
       : <ErrorPanel message={error} retryLabel="重新取卡" onRetry={drawNext} />)}
     {!content && !error && <LoadingInline label="正在取卡" />}
-    {content && <Card className="study-word" aria-live="polite">
+    {card && content && <Card className="study-word" aria-live="polite">
       <h2>{content.word}</h2>
       {(content.phonetic.bre || content.phonetic.ame) && <p>
         {content.phonetic.bre && <>英 {content.phonetic.bre} </>}
@@ -83,11 +82,7 @@ export default function ReviewSession() {
         {content.sourceDefinition && <p>{content.sourceDefinition}</p>}
         {!content.sourceDefinition && !content.targetDefinition && <p>暂无释义</p>}
       </section>}
-      {content.contexts.slice(0, expanded ? undefined : 3).map((context, i) =>
-        <div key={i}>{context.text}{answer && context.translation && <p>{context.translation}</p>}</div>
-      )}
-      {!expanded && content.contexts.length > 3 &&
-        <Button onClick={() => setExpanded(true)}>查看更多例句</Button>}
+      <ReviewExamples key={round} card={card} answer={answer} disabled={saving !== undefined || !!error} />
       <footer>
         {!answer ? <Button type="primary" onClick={() => setAnswer(true)}>查看答案</Button>
           : ['忘记了', '困难', '记住了', '很轻松'].map((label, i) =>

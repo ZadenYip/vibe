@@ -34,6 +34,7 @@
 1. `docker/pg/init-scripts/000_schema.sql`
 2. `docker/pg/init-scripts/001_learning.sql`
 3. `docker/pg/init-scripts/002_review.sql`
+4. `docker/pg/init-scripts/003_generated_examples.sql`
 
 初始化脚本只会在空数据库初始化时自动执行。若你使用已经初始化的空库，请按你的数据库管理方式执行上述 SQL。**不要为了导词典清空现有数据库卷。**
 

@@ -10,6 +10,7 @@ export type DictionaryEntry = {
 }
 
 type BilingualText = { src: string; target: string }
+export type GeneratedExample = { sentence: string; translation: string; targetForm: string }
 export type StudyCard = {
   cardId: number
   senseId: number
@@ -20,6 +21,8 @@ export type StudyCard = {
     sourceDefinition: string | null
     targetDefinition: string | null
     contexts: { text: string; translation: string | null }[]
+    generatedExamples?: GeneratedExample[]
+    canGenerate?: boolean
   }
 }
 
@@ -57,6 +60,7 @@ export type StudentStats = ReadingCounts & {
   hasLeftClass: boolean
 }
 export type Page<T> = { page: number; totalPages: number } & T
+export type TaskPage = Page<{ readingTasks: ReadingTask[]; myClassNewSenseCount?: number }>
 
 export class ApiError extends Error {
   readonly status: number
@@ -83,9 +87,9 @@ const http = axios.create({
   headers: { 'Content-Type': 'application/json' },
 })
 
-async function request<T>(path: string, method = 'GET', data?: unknown, timeout = 0): Promise<T> {
+async function request<T>(path: string, method = 'GET', data?: unknown, timeout = 0, signal?: AbortSignal): Promise<T> {
   try {
-    const response = await http.request<T>({ url: path, method, data, timeout })
+    const response = await http.request<T>({ url: path, method, data, timeout, signal })
     return response.data
   } catch (error) {
     if (error instanceof AxiosError) {
@@ -105,13 +109,18 @@ async function request<T>(path: string, method = 'GET', data?: unknown, timeout 
 }
 
 export type StudyOverview = { totalCount: number; newCount: number; dueCount: number; earlyCount: number }
+export type SentenceContext = { start: number; sentence: string; selection: string }
 
 export const api = {
+  generateExamples: (cardId: number, regenerate: boolean, signal: AbortSignal) =>
+    request<{ generatedExamples: GeneratedExample[] }>('/study:generateExamples', 'POST', { cardId, regenerate }, 60_000, signal),
   draw: () =>
     request<{ card: StudyCard | null }>('/study:draw', 'POST', { mode: 'normal' }, 15000),
   review: (cardId: number, rating: number, durationMs: number) =>
     request<void>('/study:review', 'POST', { cardId, rating, durationMs }, 15000),
   studyOverview: () => request<StudyOverview>('/study/overview', 'GET', undefined, 15000),
+  askSentence: (classId: number, taskId: number, body: SentenceContext & { question: string }, signal: AbortSignal) =>
+    request<{ answer: string }>(`/classes/${classId}/readingTasks/${taskId}:askSentence`, 'POST', body, 30_000, signal),
   lookupWord: (classId: number, taskId: number, word: string) =>
     request<DictionaryEntry | null>(`/classes/${classId}/readingTasks/${taskId}:lookupWord`, 'POST', { word }, 15_000),
   addToLearning: (classId: number, taskId: number, defId: number) =>
@@ -120,7 +129,9 @@ export const api = {
     request<ReadingTask>(`/classes/${classId}/readingTasks/${taskId}`),
   readingEvent: (classId: number, taskId: number, action: 'enter' | 'heartbeat', windowId: string) =>
     request<void>(`/classes/${classId}/readingTasks/${taskId}:${action}`, 'POST', { windowId }, 15_000),
-  me: () => request<CurrentUser>('/auth/me'),
+  me: () => request<CurrentUser>('/auth/me', 'GET', undefined, 15_000),
+  registerStudent: (logId: string, password: string) =>
+    request<{ id: number }>('/auth/register', 'POST', { log_id: logId, password, role: 1 }, 15_000),
   login: (logId: string, password: string) =>
     request<{ message: string; id: number }>('/auth/login', 'POST', { log_id: logId, password }),
   logout: () => request<void>('/auth/logout', 'POST'),
@@ -134,8 +145,12 @@ export const api = {
     request<void>(`/classes/${classId}:revokeJoinLink`, 'POST', undefined, 15_000),
   joinClass: (code: string, passphrase: string) =>
     request<boolean>('/classes:join', 'POST', { invite_code: code, passphrase: passphrase || null }, 15_000),
+  leaveClass: (classId: number) =>
+    request<void>(`/classes/${classId}:leave`, 'POST', undefined, 15_000),
+  deleteClass: (classId: number) =>
+    request<void>(`/classes/${classId}`, 'DELETE', undefined, 15_000),
   tasks: (classId: number, page: number) =>
-    request<Page<{ readingTasks: ReadingTask[] }>>(`/classes/${classId}/readingTasks?page=${page}`),
+    request<TaskPage>(`/classes/${classId}/readingTasks?page=${page}`),
   getOrCreateDraft: (classId: number) =>
     request<TaskDraft>(`/classes/${classId}/readingTasks:getOrCreateDraft`, 'POST'),
   saveDraft: (classId: number, taskId: number, draft: Pick<TaskDraft, 'title' | 'requirements' | 'content'>) =>

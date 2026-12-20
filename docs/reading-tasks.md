@@ -2,7 +2,7 @@
 
 更新日期：2026-12-20
 
-**先读[阅读任务交接](reading-tasks/handoff.md#本轮交接)**，核对分支和进度。开发新功能看[待开发功能](reading-tasks/handoff.md#待开发功能)，服务就绪后的检查见[待联调验收](reading-tasks/handoff.md#待联调验收)。
+先读[阅读任务交接](reading-tasks/handoff.md#本轮交接)核对开发进度。后续统一验收时直接打开[手工验收清单](reading-tasks/manual-acceptance.md)，按编号记录结果。
 
 老师在班级发布阅读任务，学生打开任务查看要求，点击「开始阅读」后加载正文并计时。学生可以选词查词典，按释义加入学习，在个人学习页翻卡并评分。完整词库导入和端到端验收仍待完成。
 
@@ -10,7 +10,9 @@
 
 ## 下次从这里继续
 
-班级邀请已合入 `feature/reading-tasks`。下次先接入学生退出班级，再单独接入教师删除班级，之后推进原句问答和按义项生成例句。当前只做离线验证，暂不启动 Docker 或项目服务。详见[最新交接](reading-tasks/handoff.md#本轮交接)。
+**先补齐学生端「班级新增学习释义总数」。** 当前仅展示每个任务的新增释义数。下一步按本人学习卡的首次来源任务统计班级累计值，见[接手步骤与验证范围](reading-tasks/handoff.md#班级新增学习释义总数)。
+
+本地分支已支持[学生注册与邀请入班](reading-tasks/api.md#学生注册与邀请入班)、退班、删班、[原句问答](reading-tasks/api.md#原句问答)和[按义项生成简单例句](reading-tasks/review.md#按义项生成简单例句)。模型配置按用户要求留空，手工验收统一留到之后进行。详见[最新交接](reading-tasks/handoff.md#本轮交接)。
 
 词典官方 ID 与 Epoch 毫秒时间采用 `BIGINT`，内部外键采用 `ON DELETE RESTRICT`，已确认。复习取卡返回独立的 `card.content`，前端用固定模板组织正反面。卡片字段去掉 Audio，可空文本固定返回 `null`，英美音标分别提供，公开标量 ID 使用 JSON 数字。[表设计](reading-tasks/data-model.md#postgresql-适配) · [复习卡片内容](reading-tasks/review.md#复习卡片内容)
 
@@ -26,12 +28,13 @@
 | [接口约定](reading-tasks/api.md) | 草稿、发布、查询、查词、加入学习、统计和复习的接口契约 |
 | [代码结构](reading-tasks/code-structure.md) | 阅读任务首期服务端、前端、数据库与测试代码的目录规划 |
 | [个人学习与复习](reading-tasks/review.md) | 个人学习概览、词典例句、FSRS 队列、评分和复习验收 |
-| [阅读模块验收](reading-tasks/acceptance.md) | 浏览器流程与接口验收场景 |
+| [手工验收清单](reading-tasks/manual-acceptance.md) | 从建班到复习的操作步骤、预期结果、模型质量抽查和问题记录 |
+| [接口与边界检查](reading-tasks/acceptance.md) | 自动保存、并发、权限、计时、统计和复习的补充验证 |
 | [完整词典导入](reading-tasks/dictionary-import.md) | 文件离线检查、独立数据库试运行和导入核验 |
 
 ## 当前实现状态
 
-- `000_schema.sql` 定义阅读任务和统计表，草稿并发事务在早期测试中通过。`001_learning.sql` 定义词典四表和学习卡片表，`002_review.sql` 定义复习日志表。新增脚本待实际执行验证。
+- `000_schema.sql` 定义阅读任务和统计表，`001_learning.sql` 定义词典四表和学习卡片表，`002_review.sql` 定义复习日志表，`003_generated_examples.sql` 定义简单例句表。已用隔离 PostgreSQL 验证初始化，现有开发库尚未迁移。
 - [阅读计时](reading-tasks/timing.md)支持前台心跳、窗口接管和状态过期。[查词与建卡](reading-tasks/api.md#查词与建卡实现)支持基础词形回退，首次建卡记录来源并递增任务统计。真实数据库并发及浏览器流程待验收。
 - `web` 使用 Vite、React、TypeScript 和 Ant Design，React Router 按页面加载，API 请求使用 Axios。Vite 本地代理已配置，Compose 演示配置在 [PR #7](https://github.com/ZadenYip/vibe/pull/7) 中待运行验收。
 - 完整词典文件已通过离线校验。下一步在独立空库执行数据库 dry-run，确认通过后再导入 PostgreSQL。不要覆盖现有演示库。

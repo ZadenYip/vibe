@@ -1,9 +1,14 @@
+import json
 from datetime import UTC, datetime
+from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import text
 
-from v1.study import router
+from v1.auth.roles import Role
+from v1.auth.session import SESSION_COOKIE_NAME, UserSession
+from v1.study import router, simple_examples
 
 pytestmark = pytest.mark.anyio
 
@@ -39,6 +44,170 @@ async def student(backend):
     return response.json()["id"]
 
 
+ADD = "/v1/classes/1/readingTasks/1:addToLearning"
+GENERATE = "/v1/study:generateExamples"
+EXAMPLES = [
+    {"sentence": "I read law at a small college.", "targetForm": "read", "translation": "我在一所小学院攻读法律。"},
+    {"sentence": "She reads history at the local university.", "targetForm": "reads", "translation": "她在当地大学读历史。"},
+    {"sentence": "My brother went abroad to read English.", "targetForm": "read", "translation": "我哥哥出国攻读英语。"},
+]
+
+
+@pytest.fixture
+def provider(backend, monkeypatch):
+    for name in ("OPENAI_MODEL", "OPENAI_BASE_URL", "OPENAI_API_KEY"):
+        monkeypatch.setenv(name, "simulation")
+    complete = AsyncMock(side_effect=[
+        json.dumps({"examples": EXAMPLES}), '{"accepted":[true,true,true]}',
+    ])
+    monkeypatch.setattr(simple_examples, "complete", complete)
+    return complete
+
+
+async def current_card(client):
+    result = await client.post("/v1/study:draw", json={"mode": "normal"})
+    return result.json()["card"]
+
+
+async def test_generated_examples_ownership_sharing_and_rotation(backend, student, provider):
+    client = backend.client
+    for _ in range(2):
+        assert (await client.post(ADD, json={"defId": 2})).status_code == 204
+    assert provider.await_count == 2
+    assert provider.await_args_list[0].args[1] == {
+        "word": "read", "partOfSpeech": "verb", "sourceDefinition": "study", "targetDefinition": "攻读",
+        "referenceExamples": ["I read law."], "previousExamples": [],
+    }
+    card = await current_card(client)
+    assert card["content"]["generatedExamples"] == EXAMPLES
+    assert card["content"]["contexts"][0]["text"] == "I read law."
+    request = {"cardId": card["cardId"]}
+    cached = await client.post(GENERATE, json=request)
+    assert cached.json()["generatedExamples"] == EXAMPLES and provider.await_count == 2
+    assert (await client.post("/v1/study:review", json=request | {"rating": 1, "durationMs": 900})).status_code == 204
+    rotated = EXAMPLES[1:] + EXAMPLES[:1]
+    assert (await current_card(client))["content"]["generatedExamples"] == rotated
+
+    personal = [item | {"sentence": item["sentence"].replace("law", "music").replace(
+        "history", "art").replace("English", "math"), "translation": translation}
+        for item, translation in zip(EXAMPLES, ["我在一所小学院攻读音乐。", "她在当地大学读艺术。", "我哥哥出国攻读数学。"])]
+    provider.side_effect = [json.dumps({"examples": personal}), '{"accepted":[true,true,true]}']
+    refreshed = await client.post(GENERATE, json=request | {"regenerate": True})
+    assert refreshed.json()["generatedExamples"] == personal[1:] + personal[:1]
+    assert (await current_card(client))["content"]["generatedExamples"] == personal[1:] + personal[:1]
+    provider.side_effect = TimeoutError("private details")
+    failed = await client.post(GENERATE, json=request | {"regenerate": True})
+    assert failed.status_code == 503 and "private details" not in failed.text
+    assert (await current_card(client))["content"]["generatedExamples"] == personal[1:] + personal[:1]
+
+    client.cookies.clear()
+    assert (await client.post(GENERATE, json=request)).status_code == 401
+    other = await client.post("/v1/auth/register", json={"log_id": "other", "password": "password123", "role": 1})
+    async with backend.engine.begin() as db:
+        await db.execute(text("INSERT INTO class_members(class_id,user_id) VALUES (1,:student)"),
+                         {"student": other.json()["id"]})
+    assert (await client.post(GENERATE, json=request)).status_code == 404
+    assert (await client.post(ADD, json={"defId": 2})).status_code == 204
+    assert (await current_card(client))["content"]["generatedExamples"] == EXAMPLES
+    assert provider.await_count == 5
+
+
+async def test_background_failure_and_limits_keep_card_reviewable(backend, student, provider):
+    client = backend.client
+    provider.side_effect = ["{}", "{}"]
+    assert (await client.post(ADD, json={"defId": 2})).status_code == 204
+    card = await current_card(client)
+    assert card["content"]["generatedExamples"] == []
+    assert card["content"]["contexts"][0]["text"] == "I read law."
+    request = {"cardId": card["cardId"]}
+    assert (await client.post(GENERATE, json=request | {"defId": 1})).status_code == 422
+    async with backend.redis.lock("examples:sense:2", timeout=30):
+        assert (await client.post(GENERATE, json=request)).status_code == 409
+    await backend.redis.set(f"examples:limit:{student}", 10)
+    assert (await client.post(GENERATE, json=request)).status_code == 429
+    assert provider.await_count == 2
+    assert (await client.post("/v1/study:review", json=request | {"rating": 3, "durationMs": 1})).status_code == 204
+
+
+async def test_old_card_can_generate_without_touching_schedule_or_other_senses(backend, student, provider, monkeypatch):
+    client = backend.client
+    with monkeypatch.context() as local:
+        local.delenv("OPENAI_MODEL")
+        assert (await client.post(ADD, json={"defId": 2})).status_code == 204
+        assert (await client.post(ADD, json={"defId": 1})).status_code == 204
+    assert not provider.await_count
+    card = await current_card(client)
+    assert card["content"]["canGenerate"]
+    assert card["content"]["generatedExamples"] == []
+    generated = await client.post(GENERATE, json={"cardId": card["cardId"]})
+    assert generated.json()["generatedExamples"] == EXAMPLES
+    async with backend.engine.begin() as db:
+        assert await db.scalar(text("SELECT sum(repetitions) FROM learning_cards")) == 0
+        assert await db.scalar(text("SELECT count(*) FROM review_logs")) == 0
+        await db.execute(text("UPDATE learning_cards SET queue = -1 WHERE sense_id = 2"))
+    other = await current_card(client)
+    assert other["senseId"] == 1 and other["content"]["generatedExamples"] == []
+    assert (await client.post(GENERATE, json={"cardId": card["cardId"]})).status_code == 404
+
+
+async def test_unmigrated_database_keeps_dictionary_and_review(backend, student, provider):
+    client = backend.client
+    async with backend.engine.begin() as db:
+        await db.execute(text("ALTER TABLE generated_examples RENAME TO unavailable_examples"))
+    try:
+        assert (await client.post(ADD, json={"defId": 2})).status_code == 204
+        card = await current_card(client)
+        assert card["content"]["generatedExamples"] == []
+        assert card["content"]["contexts"][0]["text"] == "I read law."
+        assert not provider.await_count
+        result = await client.post("/v1/study:review", json={"cardId": card["cardId"], "rating": 2, "durationMs": 500})
+        assert result.status_code == 204
+    finally:
+        async with backend.engine.begin() as db:
+            await db.execute(text("ALTER TABLE unavailable_examples RENAME TO generated_examples"))
+
+
+async def test_class_sense_count_follows_first_source_across_pages_and_classes(backend, student):
+    client = backend.client
+    first = "/v1/classes/1/readingTasks"
+    second = "/v1/classes/2/readingTasks"
+    async with backend.engine.begin() as db:
+        await db.execute(text("INSERT INTO classes(id,owner,name) VALUES (2,1,'Other')"))
+        await db.execute(text("INSERT INTO class_members(class_id,user_id) VALUES (2,:student)"),
+                         {"student": student})
+        await db.execute(text("""
+            INSERT INTO articles(id,uploaded_by,uploaded_in_class_id,content)
+            SELECT n,1,CASE WHEN n = 12 THEN 2 ELSE 1 END,'Read' FROM generate_series(2,12) n
+        """))
+        await db.execute(text("""
+            INSERT INTO reading_tasks(id,class_id,article_id,created_by,status,published_by,published_at,title)
+            SELECT id,uploaded_in_class_id,id,1,'published',1,now(),'Reading' FROM articles WHERE id > 1
+        """))
+
+    assert (await client.get(first)).json()["myClassNewSenseCount"] == 0
+    for task in (f"{first}/1", f"{first}/2", f"{second}/12"):
+        assert (await client.post(f"{task}:addToLearning", json={"defId": 1})).status_code == 204
+    for page, size, on_page in [(1, 10, 0), (2, 1, 1), (3, 0, 0)]:
+        result = (await client.get(first, params={"page": page})).json()
+        assert result["myClassNewSenseCount"] == 1
+        assert len(result["readingTasks"]) == size
+        assert sum(task["myStats"]["newSenseCount"] for task in result["readingTasks"]) == on_page
+    assert (await client.get(second)).json()["myClassNewSenseCount"] == 0
+    assert (await client.post(f"{second}/12:addToLearning", json={"defId": 2})).status_code == 204
+    assert (await client.get(second)).json()["myClassNewSenseCount"] == 1
+    assert (await client.get(first)).json()["myClassNewSenseCount"] == 1
+
+    client.cookies.clear()
+    other = await client.post("/v1/auth/register", json={"log_id": "other", "password": "password123", "role": 1})
+    async with backend.engine.begin() as db:
+        await db.execute(text("INSERT INTO class_members(class_id,user_id) VALUES (1,:student)"),
+                         {"student": other.json()["id"]})
+    assert (await client.get(first)).json()["myClassNewSenseCount"] == 0
+    for sense in (1, 2):
+        assert (await client.post(ADD, json={"defId": sense})).status_code == 204
+    assert (await client.get(first)).json()["myClassNewSenseCount"] == 2
+
+
 async def test_lookup_to_review_preserves_selected_sense(backend, student):
     client = backend.client
     base = "/v1/classes/1/readingTasks"
@@ -47,6 +216,7 @@ async def test_lookup_to_review_preserves_selected_sense(backend, student):
     definitions = lookup.json()["senses"][0]["definitions"]
     assert [item["definition"]["target"] for item in definitions] == ["解读", "攻读"]
     selected = definitions[1]["defId"]
+    assert (await client.get(base)).json()["myClassNewSenseCount"] == 0
     for _ in range(2):
         added = await client.post(f"{base}/1:addToLearning", json={"defId": selected})
         assert added.status_code == 204, added.text
@@ -58,6 +228,8 @@ async def test_lookup_to_review_preserves_selected_sense(backend, student):
     draw = await client.post("/v1/study:draw", json={"mode": "normal"})
     card = draw.json()["card"]
     assert card["senseId"] == selected
+    assert not card["content"]["canGenerate"] and card["content"]["generatedExamples"] == []
+    assert (await client.post(GENERATE, json={"cardId": card["cardId"]})).status_code == 503
     assert card["content"]["targetDefinition"] == "攻读"
     assert card["content"]["contexts"] == [{"text": "I read law.", "translation": "我攻读法律。"}]
 
@@ -65,12 +237,134 @@ async def test_lookup_to_review_preserves_selected_sense(backend, student):
         "/v1/study:review", json={"cardId": card["cardId"], "rating": 3, "durationMs": 1500}
     )
     assert reviewed.status_code == 204, reviewed.text
+    assert (await client.get(base)).json()["myClassNewSenseCount"] == 1
     async with backend.engine.connect() as db:
         result = await db.execute(text("""
             SELECT student_id, source_task_id, source_article_id, repetitions, rating, duration_ms
             FROM learning_cards c JOIN review_logs r ON r.card_id = c.id
         """))
         assert result.one() == (student, 1, 1, 1, 3, 1500)
+
+
+@pytest.fixture
+async def reading_member(backend, student):
+    """为已有阅读任务的教师建立独立会话，学生通过接口查词并建卡。"""
+    client = backend.client
+    student_session = client.cookies[SESSION_COOKIE_NAME]
+    await backend.redis.set("reading-owner", UserSession(user_id=1, role=Role.TEACHER).model_dump_json())
+    client.cookies.clear()
+    client.cookies.set(SESSION_COOKIE_NAME, "reading-owner")
+    invite = await client.post("/v1/classes/1:createJoinLink", json={})
+    assert invite.status_code == 201, invite.text
+
+    client.cookies.set(SESSION_COOKIE_NAME, student_session)
+    task = "/v1/classes/1/readingTasks/1"
+    lookup = await client.post(f"{task}:lookupWord", json={"word": "read"})
+    assert lookup.status_code == 200, lookup.text
+    added = await client.post(f"{task}:addToLearning", json={"defId": 2})
+    assert added.status_code == 204, added.text
+    return student_session, invite.json()["invite_code"]
+
+
+async def assert_task_hidden_and_card_reviewable(client):
+    assert (await client.get("/v1/classes")).json() == []
+    assert (await client.get("/v1/classes/1")).status_code == 404
+    assert (await client.get("/v1/classes/1/readingTasks")).status_code == 404
+    task = "/v1/classes/1/readingTasks/1"
+    assert (await client.get(f"{task}?view=FULL")).status_code == 404
+    assert (await client.post(f"{task}:lookupWord", json={"word": "read"})).status_code == 404
+    assert (await client.post(f"{task}:addToLearning", json={"defId": 1})).status_code == 404
+    draw = await client.post("/v1/study:draw", json={"mode": "normal"})
+    card = draw.json()["card"]
+    assert card["senseId"] == 2
+    reviewed = await client.post(
+        "/v1/study:review", json={"cardId": card["cardId"], "rating": 3, "durationMs": 1500}
+    )
+    assert reviewed.status_code == 204, reviewed.text
+
+
+async def test_leave_preserves_review_and_rejoin_restores_stats(backend, student, reading_member):
+    student_session, invite_code = reading_member
+    client = backend.client
+    base = "/v1/classes/1/readingTasks"
+    before_page = (await client.get(base)).json()
+    assert before_page["myClassNewSenseCount"] == 1
+    before = before_page["readingTasks"][0]["myStats"]
+    assert before["lookupCount"] == before["newSenseCount"] == 1
+    left = await client.post("/v1/classes/1:leave")
+    assert left.status_code == 204 and not left.content
+    assert (await client.post("/v1/classes/1:leave")).status_code == 403
+    await assert_task_hidden_and_card_reviewable(client)
+
+    client.cookies.set(SESSION_COOKIE_NAME, "reading-owner")
+    assert (await client.post("/v1/classes/1:leave")).status_code == 403
+    assert "myClassNewSenseCount" not in (await client.get(base)).json()
+    stats = (await client.get(f"{base}/1/studentStats")).json()["studentStats"]
+    assert len(stats) == 1
+    assert stats[0]["studentId"] == student and stats[0]["hasLeftClass"] is True
+    assert stats[0]["lookupCount"] == stats[0]["newSenseCount"] == 1
+
+    client.cookies.set(SESSION_COOKIE_NAME, student_session)
+    joined = await client.post("/v1/classes:join", json={"invite_code": invite_code})
+    assert joined.status_code == 200 and joined.json() is True
+    assert (await client.get(base)).json() == before_page
+    assert (await client.post(f"{base}/1:addToLearning", json={"defId": 2})).status_code == 204
+    assert (await client.get("/v1/study/overview")).json()["totalCount"] == 1
+
+
+@pytest.mark.parametrize("action", ["leave", "delete"])
+async def test_existing_reading_window_keeps_heartbeat_but_cannot_reenter(backend, reading_member, action):
+    """退班或删班后，旧窗口仍能心跳，新窗口不能进入或接管计时。"""
+    student_session, _ = reading_member
+    client = backend.client
+    task = "/v1/classes/1/readingTasks/1"
+    window = {"windowId": str(uuid4())}
+    assert (await client.post(f"{task}:enter", json=window)).status_code == 204
+    if action == "leave":
+        assert (await client.post("/v1/classes/1:leave")).status_code == 204
+    else:
+        client.cookies.set(SESSION_COOKIE_NAME, "reading-owner")
+        assert (await client.delete("/v1/classes/1")).status_code == 204
+        client.cookies.set(SESSION_COOKIE_NAME, student_session)
+
+    denied = await client.post(f"{task}:enter", json={"windowId": str(uuid4())})
+    assert denied.status_code == 404 and denied.json()["detail"]["code"] == "READING_TASK_NOT_FOUND"
+    assert (await client.post(f"{task}:heartbeat", json=window)).status_code == 204
+
+
+async def test_only_owner_can_delete_class_and_review_survives(backend, reading_member):
+    student_session, invite_code = reading_member
+    client = backend.client
+    classroom = "/v1/classes/1"
+    assert (await client.delete(classroom)).status_code == 403
+
+    other = await client.post(
+        "/v1/auth/register",
+        json={"log_id": "other-teacher", "password": "password123", "role": 2},
+    )
+    assert other.status_code == 200, other.text
+    client.cookies.clear()
+    client.cookies.set(SESSION_COOKIE_NAME, other.cookies[SESSION_COOKIE_NAME])
+    denied = await client.delete(classroom)
+    assert denied.status_code == 404 and denied.json()["detail"]["code"] == "CLASS_NOT_FOUND"
+
+    client.cookies.set(SESSION_COOKIE_NAME, "reading-owner")
+    assert (await client.get(classroom)).json()["member_count"] == 1
+    deleted = await client.delete(classroom)
+    assert deleted.status_code == 204 and not deleted.content
+    assert (await client.delete(classroom)).status_code == 404
+    assert (await client.get("/v1/classes")).json() == []
+    assert (await client.get(f"{classroom}/readingTasks/1/studentStats")).status_code == 404
+    assert (await client.post(f"{classroom}:createJoinLink", json={})).status_code == 404
+
+    client.cookies.set(SESSION_COOKIE_NAME, student_session)
+    expired = await client.post("/v1/classes:join", json={"invite_code": invite_code})
+    assert expired.status_code == 404 and expired.json()["detail"]["code"] == "INVITE_NOT_FOUND"
+    await assert_task_hidden_and_card_reviewable(client)
+    async with backend.engine.connect() as db:
+        assert await db.scalar(text("SELECT deleted_at FROM classes WHERE id = 1")) is not None
+        card = await db.execute(text("SELECT source_task_id, source_article_id, repetitions FROM learning_cards"))
+        assert card.one() == (1, 1, 1)
 
 
 async def add_card(engine, student, sense, queue=0):

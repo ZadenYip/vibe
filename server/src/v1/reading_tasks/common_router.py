@@ -11,7 +11,7 @@ ResourceId = Annotated[int, Path(gt=0, le=2**63 - 1)]
 PageQuery = Annotated[str, Query(pattern=r"^[0-9]*[1-9][0-9]*$", max_length=100)]
 
 
-@router.get("")
+@router.get("", response_model_exclude_none=True)
 async def list_tasks(
     class_id: ResourceId, user: CurrentUser, service: ReadingTaskQuerySvcDep,
     page: PageQuery = "1",

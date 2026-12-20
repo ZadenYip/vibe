@@ -9,9 +9,17 @@
 - 资源名 `name` 使用路径字符串，例如 `classes/10000/readingTasks/20000`。其他公开标量 ID 在 JSON 中使用数字，数据库 ID 使用 `BIGINT`。导入和响应前核对词典 ID 处于前端安全整数范围内。
 - 参考：[资源名 AIP-122](https://google.aip.dev/122)、[创建 AIP-133](https://google.aip.dev/133)、[更新 AIP-134](https://google.aip.dev/134)、[自定义方法 AIP-136](https://google.aip.dev/136)、[请求去重 AIP-155](https://google.aip.dev/155)、[部分响应 AIP-157](https://google.aip.dev/157)、[分页 AIP-158](https://google.aip.dev/158)。
 
+## 学生注册与邀请入班
+
+未登录用户可从普通登录页或老师分享的 `/join-class?invite_code=...` 链接选择「注册学生账号」。页面通过路由状态保留原站内路径。注册与登录之间切换保留登录 ID，清空密码和确认密码。
+
+1. 通过 `POST /v1/auth/register` 提交 `log_id`、`password`、`role`。学生页面固定传 `role: 1`，登录 ID 为 3–16 个字符，作为初始昵称。注册密码为 8–16 个字符，前端比对两次输入。邀请码、入班暗号及确认密码均不随注册提交。原有账号登录仍允许 6–16 个字符的密码。
+2. 注册成功返回 `200`、`id` 和登录会话 Cookie。页面调用 `GET /v1/auth/me` 确认学生身份与账号 ID，再回到原邀请或普通班级列表。若会话无法确认，提示使用新账号登录，不自动重复注册。`409 LOGIN_ID_ALREADY_EXISTS` 时可修改 ID 或返回登录。
+3. 回到邀请页时预填邀请码，暗号留空。仅在主动点击「确认加入」后请求 `POST /v1/classes:join`。邀请已失效时可替换新码，已创建的学生账号仍然可用。
+
 ## 登录状态与退出
 
-教师前端使用现有登录 Cookie 和 Redis 会话，并通过以下接口恢复页面状态及退出：
+师生共用登录 Cookie 和 Redis 会话，通过以下接口恢复页面状态及退出。
 
 | 操作 | 方法与路径 | 成功响应 | 其他响应 |
 | --- | --- | --- | --- |
@@ -63,9 +71,10 @@
 | 进入阅读 | `POST /v1/classes/{class_id}/readingTasks/{task_id}:enter` | 已确认 |
 | 阅读心跳 | `POST /v1/classes/{class_id}/readingTasks/{task_id}:heartbeat` | 已确认 |
 | 查词 | `POST /v1/classes/{class_id}/readingTasks/{task_id}:lookupWord` | 已确认，命中返回 `200` 和词条对象，明确未命中返回 `200` 和 JSON `null` |
+| [原句问答](#原句问答) | `POST /v1/classes/{class_id}/readingTasks/{task_id}:askSentence` | 返回 `200` 和 `{"answer":"..."}` |
 | 加入学习 | `POST /v1/classes/{class_id}/readingTasks/{task_id}:addToLearning` | 已确认，请求体只传 `defId`，首次和重复加入均返回 `204 No Content` |
 | 教师查看任务统计 | `GET /v1/classes/{class_id}/readingTasks/{task_id}/studentStats?page=1` | 首期交付接口和教师页面 |
-| 班级阅读任务列表 | `GET /v1/classes/{class_id}/readingTasks?page=1` | 已确认。老师和学生共用此路径，按页码查询。仅学生响应中的每条任务带本人的 `myStats`。 |
+| 班级阅读任务列表 | `GET /v1/classes/{class_id}/readingTasks?page=1` | 师生共用。仅学生响应包含顶层 `myClassNewSenseCount` 和每条任务的 `myStats`。 |
 | 师生查看已发布任务详情 | `GET /v1/classes/{class_id}/readingTasks/{task_id}` | 学生阅读页与教师编辑页取正文时均传 `view=FULL` |
 | 老师修改已发布任务 | `PATCH /v1/classes/{class_id}/readingTasks/{task_id}` | 部分更新请求、成功响应和字段校验错误已确认 |
 
@@ -91,6 +100,7 @@
 ### 任务列表与教师统计
 
 - 班级列表返回 `readingTasks`、`page` 和 `totalPages`。仅列出本班已发布任务，按发布时间降序，同一时间按任务 ID 降序。每项包含 `name`、`title`、`publishTime`。仅学生响应另含本人的 `myStats`，其中 `readingDurationSeconds`、`lookupCount`、`newSenseCount` 均为非负整数，无记录时三项均为 `0`。
+- 学生任务列表顶层的 `myClassNewSenseCount` 是本人首次从本班任务加入学习的义项总数。按学习卡的 `source_task_id` 关联来源任务统计，跨任务、跨班重复加入只归首次来源，同词不同义分别计数。无记录返回 `0`，翻页或请求超出范围的页码时总数不变。退班后无法访问，重入后保留原累计数。教师响应省略此字段。
 - 教师统计返回 `studentStats`、`page` 和 `totalPages`。每行包含数字 `studentId`（行标识）、昵称 `nickname`、布尔值 `hasLeftClass`，以及上述三项统计字段。先列全部在班成员，无记录者补零，再列有该任务统计记录的退班学生，两组各按学生 ID 升序。按完整名单排序后分页。列表、详情和统计查询均为只读。
 
 两种列表均固定每页 10 条。省略 `page` 取 `1`，只接受正整数字面值。零、负数、小数（包括 `1.0`）或非数字均返回 `422`。成功响应的 `page` 是请求页码，`totalPages` 是总条数除以 10 后向上取整。分页栏只显示页码，总页数为零时隐藏。
@@ -140,6 +150,43 @@
 | 422 | 检查请求字段。单词限 128 字符，允许英文字母及单词内部的连字符或撇号。释义 ID 为正整数 |
 | 503 `DICTIONARY_UNAVAILABLE` | 查询或写入暂时不可用，可重试 |
 
+### 原句问答
+
+仅当前班级的学生可对已发布任务提问。选中短语或句子可直接打开问答，选中单词可从词典浮窗进入。只有点击「发送问题」或按 Ctrl/Cmd + Enter 才会提交请求。问答不保存对话，不增加查词次数，也不创建学习卡。
+
+例如，正文为 `I left the bank at five. Then I sat on the bank of the river.`，学生选中第二个 `bank` 后向 `:askSentence` 提交以下请求。
+
+```json
+{
+  "start": 25,
+  "sentence": "Then I sat on the bank of the river.",
+  "selection": "bank",
+  "question": "这里的 bank 为什么是河岸？"
+}
+```
+
+四个字段均必填，禁止额外字段。字符串去除首尾空白后不能为空，位置和长度均按 Unicode 码点计算。
+
+| 字段 | 约定 |
+| --- | --- |
+| `start` | `sentence` 在任务正文中的起点，从 0 开始，整数范围为 0 至 4999 |
+| `sentence` | 最多 600 字，须与正文从 `start` 开始的片段完全一致。选区跨句或所在句超过 600 字时，客户端使用选区本身 |
+| `selection` | 所选文字，最多 600 字，须包含在 `sentence` 中 |
+| `question` | 学生的问题，最多 300 字 |
+
+服务端核对正文后，从数据库中的正文截取原句前后各最多 120 字，连同原句、所选文字和问题交给模型。调用前释放数据库连接，模型等待上限为 25 秒，不自动重试。成功返回 `200`，例如 `{"answer":"这里的 bank 指河岸，of the river 说明它与河流有关。"}`。页面按纯文本显示回答，关闭后忽略迟到的响应。
+
+服务端需配置 [server/.env.example](../../server/.env.example) 中的 `OPENAI_MODEL`、`OPENAI_BASE_URL` 和 `OPENAI_API_KEY`。任一项为空时不调用模型，查词和加入学习仍可使用。
+
+| HTTP | 处理 |
+| --- | --- |
+| 401 / 403 | 未登录或当前用户不是学生 |
+| 404 `READING_TASK_NOT_FOUND` | 任务未发布、不存在或不可访问，阅读页提示后返回首页 |
+| 409 `READING_TEXT_CHANGED` | 原句位置或选区不匹配，刷新正文后重新选择 |
+| 422 | 字段缺失、多余、类型错误、空白或超出范围 |
+| 429 `READING_QA_LIMIT` | 每名学生跨任务共用 60 秒固定窗口，最多 10 次。通过正文校验后开始计数，模型调用失败也占用次数 |
+| 503 `READING_QA_UNAVAILABLE` | 配置不全、模型调用失败、超时或回答为空。页面保留问题，学生可稍后手动重试 |
+
 ## 个人学习与复习接口
 
 以下接口使用当前登录学生身份和 PostgreSQL。复习队列、计分和日志不使用 Redis。登录仍沿用现有 Redis 会话。公开标量 ID 均为 JSON 数字，资源名 `name` 继续使用路径字符串。
@@ -148,6 +195,7 @@
 | --- | --- | --- | --- |
 | 查询个人学习概览 | `GET /v1/study/overview` | 无 | `200`，返回 `totalCount`、`dueCount`、`newCount`、`earlyCount` |
 | 取下一张卡 | `POST /v1/study:draw` | `mode`，值为 `normal` 或 `early` | `200`，返回 `card`；无可取卡时 `card` 为 `null` |
+| 生成简单例句 | `POST /v1/study:generateExamples` | `cardId`、可选的 `regenerate` | `200`，返回 `generatedExamples`，不改变评分或队列 |
 | 提交评分 | `POST /v1/study:review` | `cardId`、`rating`、`durationMs` | 每个合法评分请求返回 `204 No Content` |
 
 取卡请求示例：
@@ -172,6 +220,8 @@
       "partOfSpeech": "noun",
       "sourceDefinition": "a registered nurse ; also used after the name of a registered nurse",
       "targetDefinition": "注册护士（可用于姓名后）",
+      "canGenerate": false,
+      "generatedExamples": [],
       "contexts": [
         {
           "text": "An RN makes about $30 an hour in this city.",
@@ -198,8 +248,30 @@
 | `card.content.partOfSpeech` | 所选释义经 `word_pos_id` 关联的 `word_poses.part_of_speech`，缺失时返回 `null` |
 | `card.content.sourceDefinition`、`targetDefinition` | 所选释义的 `definitions.def_src`、`def_tgt` |
 | `card.content.contexts[].text`、`translation` | 通过所选释义 ID 读取的 `examples.ex_src`、`ex_tgt`，按 `exp_id` 升序组装。译文缺失时为 `null` |
+| `card.content.generatedExamples` | 三条简单例句，按当前卡片已评分次数轮换顺序。无结果时为 `[]`，词典例句仍在 `contexts` 中 |
+| `card.content.canGenerate` | 服务端模型已配置且有释义文本时为 `true`。已保存的例句在停用模型后仍可读取 |
 
 可空的音标、词性、释义和例句译文字段固定出现，缺失时返回 `null`。零条例句时返回 `contexts: []`。查词与加入学习使用数字 `defId`，复习卡片的数字 `senseId` 指向同一释义。无可取卡时返回 `{"card":null}`。
+
+### 生成简单例句
+
+首次 `:addToLearning` 创建卡片并提交事务后，若模型已配置，后台按所选义项生成一组三句。建卡仍返回 `204`，不等模型。重复加入不触发生成。取卡始终只读。
+
+旧卡补生成或失败后重试时，向 `POST /v1/study:generateExamples` 发送 `{"cardId":20001}`。只接受本人可用卡片的正整数 ID，服务端从卡片读取义项。默认复用已有结果。翻面后点击「重新生成例句」发送 `{"cardId":20001,"regenerate":true}`，成功后仅为当前卡片替换结果。客户端不传词条、释义或提示词。示例响应如下。
+
+```json
+{
+  "generatedExamples": [
+    {"sentence":"My parents run a small hotel.","targetForm":"run","translation":"我父母经营一家小旅馆。"},
+    {"sentence":"She runs a shop near our school.","targetForm":"runs","translation":"她在我们学校附近开店。"},
+    {"sentence":"He ran a farm with his brother.","targetForm":"ran","translation":"他曾和哥哥一起经营农场。"}
+  ]
+}
+```
+
+未登录、非学生、卡片不可用或参数无效分别返回 `401`、`403`、`404 LEARNING_CARD_NOT_FOUND`、`422`。同一共享义项或同一张个人卡片正在生成时返回 `409 EXAMPLES_PENDING`。Redis 限制每名学生每 60 秒最多发起 10 批生成，自动、手动共用额度，复用结果不计数，超限返回 `429 EXAMPLES_LIMIT`。模型不可用、超时或结果未通过校验返回 `503 EXAMPLES_UNAVAILABLE`。失败保留原例句，仍可评分。详见[生成与复核规则](review.md#按义项生成简单例句)。
+
+### 评分
 
 评分请求示例：
 
@@ -221,7 +293,7 @@
 
 ## 修改已发布任务
 
-老师用 `PATCH` 提交 `title`、`requirements` 和 `content` 中的任意改动，省略的字段保留原值。多个窗口分别修改不同字段时，各自的修改都保留。同一字段以最后一次成功保存的值为准。提交的阅读要求为 `null`、空串或纯空白时清空，学生看到「暂无要求」。标题和正文仍须满足发布时的非空和字数要求。
+老师用 `PATCH` 提交 `title`、`requirements` 和 `content` 中的任意改动，省略的字段保留原值。多个窗口分别修改不同字段时，各自的修改都保留。同一字段以最后一次成功保存的值为准。提交的阅读要求为 `null`、空串或纯空白时清空，学生看到「暂无额外要求」。标题和正文仍须满足发布时的非空和字数要求。
 
 | PATCH 请求体 | 结果 |
 | --- | --- |
