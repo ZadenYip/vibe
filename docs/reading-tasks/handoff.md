@@ -4,7 +4,34 @@
 
 ## 本轮交接
 
-**2026-12-20 · [PR #13](https://github.com/ZadenYip/vibe/pull/13) 已合并到 `feature/reading-tasks`，合并提交为 `004cb1d`。** 本轮继续开发了[按义项查看复习记录](review.md#查看当前义项的复习记录)。优先核对并补齐业务功能，演示部署暂缓，手工验收留到最后统一进行。
+**2026-12-20 · 下次优先开发学生个人学习统计。** 目前学习概览只有卡片总数和待学队列，单张卡已有复习记录，个人汇总尚未实现。本轮只更新交接。用户希望先开发业务功能，暂缓演示部署，手工验收留到最后统一进行。
+
+下次可直接发送这句话：
+
+> 请读 docs/reading-tasks/handoff.md，继续在 feature/reading-tasks 开发学生个人学习统计，完成前后端、自动化测试和文档。暂不做演示部署。
+
+### 下一步：学生个人学习统计
+
+先按[恢复现场](#恢复现场)检查本地提交，再从[学习概览](../../web/src/pages/study/StudyPage.tsx)和[学习接口](../../server/src/v1/study/router.py)入手。以下是建议方案，指标和接口尚未定稿，开题报告未逐项指定。
+
+| 展示内容 | 建议统计口径 |
+| --- | --- |
+| 今日学习 | 今日首次建卡的义项数、成功评分次数、评分耗时之和 |
+| 近七天趋势 | 含今天及之前六个北京时间自然日，按日期升序展示每天的新增义项数与评分次数，缺失日期补零 |
+| 评分分布 | 默认按全部历史评分计算「忘记了、困难、记住了、很轻松」各自的次数及占比。无评分时避免除零 |
+| 累计学习 | 首次建卡或成功评分的日期去重计天数，另列累计评分次数和评分耗时 |
+
+**实现要点**
+
+1. 复用 `StudentUser` 的会话身份。建议新增只读 `GET /v1/study/statistics`，保留现有 `/study/overview`、取卡和评分契约。沿用 `EAST_EIGHT`，一次请求只取一次当前时间，按北京时间零点划分日期，起点计入、终点不计入。
+2. 按 [learning_cards](../../docker/pg/init-scripts/001_learning.sql) 的 `student_id`、`created_at` 统计建卡。按 [review_logs](../../docker/pg/init-scripts/002_review.sql) 的 `card_id` 关联本人卡片，用 `review_time`、`rating`、`duration_ms` 统计评分。分别聚合，防止一张卡多次评分导致建卡数膨胀。退班、删班后保留个人历史，无需新增表。
+3. 同卡评分两次算两次复习。耗时先累加毫秒再格式化，页面标为「复习用时」。它记录从展示卡片到提交评分的耗时，不含阅读任务计时。全量统计直接查日志，单卡复习记录接口只返回最近五条。
+4. 在 [api.ts](../../web/src/services/api.ts) 补类型与请求，在 `/study` 现有概览下展示。保留「开始学习」入口，统计加载或失败不阻塞取卡。刷新和结束学习返回时更新统计。复用 Ant Design 和 [study.css](../../web/src/pages/study/study.css)。
+5. 扩展[后端隔离库测试](../../server/tests/v1/study/test_study_api.py)和[浏览器测试](../../web/tests/study.test.mjs)。覆盖空数据、仅建卡、同卡多次评分、超过五次评分、跨学生隔离、北京时间零点和七天边界、失败重试及评分后刷新。先测桌面再测窄屏，检查键盘、字号与间距。同步[接口约定](api.md#个人学习与复习接口)、[复习说明](review.md)和[验收清单](manual-acceptance.md)。
+
+### 已完成的单卡复习记录
+
+[PR #13](https://github.com/ZadenYip/vibe/pull/13) 已合并到 `feature/reading-tasks`，合并提交为 `004cb1d`。后续本地业务提交 `fcf7ebd` 已实现[按义项查看复习记录](review.md#查看当前义项的复习记录)，交接时尚未推送。
 
 学生翻面后点击「复习记录」，可查看当前阶段、累计评分次数、到期时间和最近五次评分。只读接口使用已有的学习卡和复习日志，无需数据库迁移。手工验证见[统一清单](manual-acceptance.md)的 D2、D4 和 E5。
 
@@ -24,11 +51,12 @@
 
 ```powershell
 git status -sb
+git log --oneline origin/feature/reading-tasks..HEAD
 git log -8 --oneline
 git diff --stat
 ```
 
-以 `feature/reading-tasks` 为集成分支。核对 `git branch --contains 78a3223` 即可确认哪些本地分支包含六项功能的全部提交。保留用户对 `.gitignore` 中 `tmp/` 的修改，不暂存该文件、本机 `.env`、临时截图、词库或毕业设计材料。
+继续使用本地 `feature/reading-tasks`。先确认含 `fcf7ebd`，不要用远端旧版本覆盖本地进度。旧功能分支已清理，无需重建。保留用户对 `.gitignore` 中 `tmp/` 的修改，不暂存该文件、本机 `.env`、临时截图、词库或毕业设计材料。
 
 | 开发时的分支（按依赖顺序） | 已完成的工作 |
 | --- | --- |
@@ -44,7 +72,7 @@ git diff --stat
 
 ## 后续顺序
 
-1. 先对照功能需求、接口和页面核对缺口。班级累计数和当前义项的复习记录已开发，避免重复实现。
+1. 先做[学生个人学习统计](#下一步学生个人学习统计)。班级累计数和单卡复习记录已开发。
 2. 演示部署暂缓。独立的 `feature/compose-demo` 和草稿 [PR #7](https://github.com/ZadenYip/vibe/pull/7) 保留。
 3. [完整词典导入器](../../server/scripts/import_dictionary.py)已完成。文件离线校验通过，含 67,984 个词条、73,208 个词性、99,244 个释义和 129,186 条例句。实际数据库试运行与正式导入待做，按[导入指南](dictionary-import.md)先用独立空库，核对 RN 样例。早期 `plan` 分支提到验证后整理 seed SQL，现有导入流程使用 JSONL，是否另交付 seed SQL 待定。
 4. 模型由用户指定。[server/.env.example](../../server/.env.example) 中 `OPENAI_MODEL`、`OPENAI_BASE_URL`、`OPENAI_API_KEY` 均留空，缺一项不调用模型。已有库启用例句前需执行 [003_generated_examples.sql](../../docker/pg/init-scripts/003_generated_examples.sql)，开发库尚未迁移。默认开启 `EXAMPLES_REVIEW`。不擅自发送真实文章或更改本机配置。

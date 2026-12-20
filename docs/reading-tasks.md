@@ -10,6 +10,8 @@
 
 ## 下次从这里继续
 
+建议下一步开发[学生个人学习统计](reading-tasks/handoff.md#下一步学生个人学习统计)，补齐今日学习、近七天趋势、评分分布和累计学习数据。演示部署暂缓。
+
 学生班级详情已展示[本班累计新增释义数](reading-tasks/handoff.md#班级新增学习释义总数)。复习时翻面后可查看[当前义项的复习记录](reading-tasks/review.md#查看当前义项的复习记录)，同词不同义的进度分开显示。
 
 本地分支已支持[学生注册与邀请入班](reading-tasks/api.md#学生注册与邀请入班)、退班、删班、[原句问答](reading-tasks/api.md#原句问答)和[按义项生成简单例句](reading-tasks/review.md#按义项生成简单例句)。模型配置按用户要求留空，手工验收统一留到之后进行。详见[最新交接](reading-tasks/handoff.md#本轮交接)。
