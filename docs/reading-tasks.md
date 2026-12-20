@@ -10,7 +10,7 @@
 
 ## 下次从这里继续
 
-班级邀请已合入 `feature/reading-tasks`。下次先接入学生退出班级，再单独接入教师删除班级，之后推进原句问答和按义项生成例句。当前只做离线验证，暂不启动 Docker 或项目服务。详见[最新交接](reading-tasks/handoff.md#本轮交接)。
+退班、删班和[原句问答](reading-tasks/api.md#原句问答)已在本地分支完成，模型配置按用户要求留空。下一步确认按义项生成例句的触发时机、保存方式和展示规则。详见[最新交接](reading-tasks/handoff.md#本轮交接)。
 
 词典官方 ID 与 Epoch 毫秒时间采用 `BIGINT`，内部外键采用 `ON DELETE RESTRICT`，已确认。复习取卡返回独立的 `card.content`，前端用固定模板组织正反面。卡片字段去掉 Audio，可空文本固定返回 `null`，英美音标分别提供，公开标量 ID 使用 JSON 数字。[表设计](reading-tasks/data-model.md#postgresql-适配) · [复习卡片内容](reading-tasks/review.md#复习卡片内容)
 

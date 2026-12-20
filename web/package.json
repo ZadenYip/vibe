@@ -9,6 +9,7 @@
     "test:study": "node --test tests/study.test.mjs",
     "test:invites": "node --test tests/invitations.test.mjs",
     "test:classes": "node --test tests/classes.test.mjs",
+    "test:questions": "node --test tests/questions.test.mjs",
     "lint": "oxlint",
     "preview": "vite preview"
   },

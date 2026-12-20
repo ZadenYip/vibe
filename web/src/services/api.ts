@@ -83,9 +83,9 @@ const http = axios.create({
   headers: { 'Content-Type': 'application/json' },
 })
 
-async function request<T>(path: string, method = 'GET', data?: unknown, timeout = 0): Promise<T> {
+async function request<T>(path: string, method = 'GET', data?: unknown, timeout = 0, signal?: AbortSignal): Promise<T> {
   try {
-    const response = await http.request<T>({ url: path, method, data, timeout })
+    const response = await http.request<T>({ url: path, method, data, timeout, signal })
     return response.data
   } catch (error) {
     if (error instanceof AxiosError) {
@@ -105,6 +105,7 @@ async function request<T>(path: string, method = 'GET', data?: unknown, timeout 
 }
 
 export type StudyOverview = { totalCount: number; newCount: number; dueCount: number; earlyCount: number }
+export type SentenceContext = { start: number; sentence: string; selection: string }
 
 export const api = {
   draw: () =>
@@ -112,6 +113,8 @@ export const api = {
   review: (cardId: number, rating: number, durationMs: number) =>
     request<void>('/study:review', 'POST', { cardId, rating, durationMs }, 15000),
   studyOverview: () => request<StudyOverview>('/study/overview', 'GET', undefined, 15000),
+  askSentence: (classId: number, taskId: number, body: SentenceContext & { question: string }, signal: AbortSignal) =>
+    request<{ answer: string }>(`/classes/${classId}/readingTasks/${taskId}:askSentence`, 'POST', body, 30_000, signal),
   lookupWord: (classId: number, taskId: number, word: string) =>
     request<DictionaryEntry | null>(`/classes/${classId}/readingTasks/${taskId}:lookupWord`, 'POST', { word }, 15_000),
   addToLearning: (classId: number, taskId: number, defId: number) =>

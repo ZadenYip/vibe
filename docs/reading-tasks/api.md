@@ -63,6 +63,7 @@
 | 进入阅读 | `POST /v1/classes/{class_id}/readingTasks/{task_id}:enter` | 已确认 |
 | 阅读心跳 | `POST /v1/classes/{class_id}/readingTasks/{task_id}:heartbeat` | 已确认 |
 | 查词 | `POST /v1/classes/{class_id}/readingTasks/{task_id}:lookupWord` | 已确认，命中返回 `200` 和词条对象，明确未命中返回 `200` 和 JSON `null` |
+| [原句问答](#原句问答) | `POST /v1/classes/{class_id}/readingTasks/{task_id}:askSentence` | 返回 `200` 和 `{"answer":"..."}` |
 | 加入学习 | `POST /v1/classes/{class_id}/readingTasks/{task_id}:addToLearning` | 已确认，请求体只传 `defId`，首次和重复加入均返回 `204 No Content` |
 | 教师查看任务统计 | `GET /v1/classes/{class_id}/readingTasks/{task_id}/studentStats?page=1` | 首期交付接口和教师页面 |
 | 班级阅读任务列表 | `GET /v1/classes/{class_id}/readingTasks?page=1` | 已确认。老师和学生共用此路径，按页码查询。仅学生响应中的每条任务带本人的 `myStats`。 |
@@ -139,6 +140,43 @@
 | 404 `DEFINITION_NOT_FOUND` | 指定释义不存在，提示重新查词 |
 | 422 | 检查请求字段。单词限 128 字符，允许英文字母及单词内部的连字符或撇号。释义 ID 为正整数 |
 | 503 `DICTIONARY_UNAVAILABLE` | 查询或写入暂时不可用，可重试 |
+
+### 原句问答
+
+仅当前班级的学生可对已发布任务提问。选中短语或句子可直接打开问答，选中单词可从词典浮窗进入。只有点击「发送问题」或按 Ctrl/Cmd + Enter 才会提交请求。问答不保存对话，不增加查词次数，也不创建学习卡。
+
+例如，正文为 `I left the bank at five. Then I sat on the bank of the river.`，学生选中第二个 `bank` 后向 `:askSentence` 提交以下请求。
+
+```json
+{
+  "start": 25,
+  "sentence": "Then I sat on the bank of the river.",
+  "selection": "bank",
+  "question": "这里的 bank 为什么是河岸？"
+}
+```
+
+四个字段均必填，禁止额外字段。字符串去除首尾空白后不能为空，位置和长度均按 Unicode 码点计算。
+
+| 字段 | 约定 |
+| --- | --- |
+| `start` | `sentence` 在任务正文中的起点，从 0 开始，整数范围为 0 至 4999 |
+| `sentence` | 最多 600 字，须与正文从 `start` 开始的片段完全一致。选区跨句或所在句超过 600 字时，客户端使用选区本身 |
+| `selection` | 所选文字，最多 600 字，须包含在 `sentence` 中 |
+| `question` | 学生的问题，最多 300 字 |
+
+服务端核对正文后，从数据库中的正文截取原句前后各最多 120 字，连同原句、所选文字和问题交给模型。调用前释放数据库连接，模型等待上限为 25 秒，不自动重试。成功返回 `200`，例如 `{"answer":"这里的 bank 指河岸，of the river 说明它与河流有关。"}`。页面按纯文本显示回答，关闭后忽略迟到的响应。
+
+服务端需配置 [server/.env.example](../../server/.env.example) 中的 `OPENAI_MODEL`、`OPENAI_BASE_URL` 和 `OPENAI_API_KEY`。任一项为空时不调用模型，查词和加入学习仍可使用。
+
+| HTTP | 处理 |
+| --- | --- |
+| 401 / 403 | 未登录或当前用户不是学生 |
+| 404 `READING_TASK_NOT_FOUND` | 任务未发布、不存在或不可访问，阅读页提示后返回首页 |
+| 409 `READING_TEXT_CHANGED` | 原句位置或选区不匹配，刷新正文后重新选择 |
+| 422 | 字段缺失、多余、类型错误、空白或超出范围 |
+| 429 `READING_QA_LIMIT` | 每名学生跨任务共用 60 秒固定窗口，最多 10 次。通过正文校验后开始计数，模型调用失败也占用次数 |
+| 503 `READING_QA_UNAVAILABLE` | 配置不全、模型调用失败、超时或回答为空。页面保留问题，学生可稍后手动重试 |
 
 ## 个人学习与复习接口
 

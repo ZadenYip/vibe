@@ -4,9 +4,34 @@
 
 ### 2026-12-20 下次从这里开始
 
-**下一步推进大模型辅助学习，先明确阅读原句问答的接口和回退规则。** 学生退出班级和教师删除班级已实现。用户希望优先推进新功能，避免把验收清单当作全部开发计划。
+**下一步确认「按所选义项生成例句」的触发时机、保存方式和展示规则。** 原句问答已在 `feature/reading-sentence-qa` 完成本地复验。建议由学生主动生成，保留词典例句，生成结果单独保存。方案待确认，维持现有建卡和 FSRS 调度流程。
 
-- 退班分支为 `feature/student-leave-class`，删班分支为 `feature/teacher-delete-class`，按此顺序合入 `feature/reading-tasks`。开始前检查分支及 PR 状态。原样保留用户在 `.gitignore` 增加的 `tmp/`，不要提交本机词库、临时截图或毕业设计材料。
+### 本地进度和恢复步骤
+
+1. 先读根目录 `AGENTS.md`、`DESIGN.md`，运行 `git status -sb`、`git log -4 --oneline` 和 `git diff --stat`。本地分支依次叠加，`feature/reading-tasks` 为 `9029774`，退班分支为 `51c4e29`，删班分支和问答分支的起点为 `36a0da9`。尚未推送、创建 PR 或合并这三项。此前自动审批因远端地址和远程写入授权拒绝推送。已确认新旧仓库 ID 均为 1420823942 并更新 origin，尚待用户明确确认是否推送及合并。不要改动 main。
+2. 原句问答复验通过。以下命令用于复跑，后端测试会启动隔离的 PostgreSQL 和 Redis 临时容器。
+
+```powershell
+pnpm --dir web build
+pnpm --dir web test:questions
+pnpm --dir web exec oxlint src/pages/reading-tasks/DictionaryText.tsx src/pages/reading-tasks/SentenceQuestion.tsx src/services/api.ts tests/questions.test.mjs
+Push-Location server
+.\.venv\Scripts\python.exe -m pytest -o addopts= -q --tb=short tests/v1/reading_tasks/test_questions.py
+Pop-Location
+git diff --check
+```
+
+3. 保留本地 `.gitignore` 改动，不提交本机 `.env`、词库或毕业设计材料。
+
+### 原句问答实现与配置
+
+- 用户明确要求**预留模型，在环境变量 example 中写明**。[server/.env.example](../../server/.env.example) 已新建，`OPENAI_MODEL`、`OPENAI_BASE_URL`、`OPENAI_API_KEY` 均留空，未修改真实 `.env`。三项缺一不调用模型。不要擅自选模型或发送真实文章。测试用本地模拟 HTTP 响应，未对接真实模型。
+- [阅读页选区](../../web/src/pages/reading-tasks/DictionaryText.tsx)支持选短语或句子后直接打开「原句问答」，单词可从词典浮窗进入。按 Enter 打开，Ctrl/Cmd + Enter 发送，Esc 关闭。只在主动发送时调用，关闭后忽略迟到的回答。从词典返回仍可加入学习。[问答弹窗](../../web/src/pages/reading-tasks/SentenceQuestion.tsx)仅显示纯文本，失败保留问题。
+- [后端接口](../../server/src/v1/reading_tasks/questions.py) 为 `POST /v1/classes/{class_id}/readingTasks/{task_id}:askSentence`。仅已发布任务的班级学生可用。服务端核对原文，截取前后各最多 120 字，释放数据库连接后调用模型。每名学生 60 秒内最多 10 次，模型总等待 25 秒，不自动重试。问答不保存、不计查词、不建卡。详见[请求示例与错误处理](api.md#原句问答)。
+
+### 分支与验收约定
+
+- 退班、删班、原句问答的分支依次为 `feature/student-leave-class`、`feature/teacher-delete-class`、`feature/reading-sentence-qa`。获准后按此顺序合入 `feature/reading-tasks`。开始前检查分支及 PR 状态。
 - GitHub 仓库已改名为 `ZadenYip/vibe`，本地 origin 已更新，目录仍叫 `exit-127`。按功能分支提交，PR 目标为 `feature/reading-tasks`，保持 `main` 不变。
 - 本轮获准运行 Docker 和 Testcontainers。数据库测试使用隔离容器，不操作真实班级或开发库。未经明确要求，不执行真实词库导入或代启动、重启前后端服务。[PR #7](https://github.com/ZadenYip/vibe/pull/7) 保持草稿，待实际部署验收。
 
@@ -25,10 +50,10 @@
 
 | 功能 | 已有依据 | 还缺什么 |
 | --- | --- | --- |
-| 阅读原句问答 | 本地开题材料中的语境辅助设想 | 目前只有划词查词和原句高亮。需约定原句与上下文范围、模型调用、权限和失败处理，再实现问答。 |
+| 阅读原句问答 | [接口约定](api.md#原句问答) | 本地复验通过。模型配置按用户要求留空，尚未进行真实模型联调。 |
 | 按所选义项生成例句 | 本地开题材料中的例句生成设想 | 当前[复习约定](review.md#复习卡片内容)直接使用词典例句。引入生成例句前需确认保存方式、触发时机和展示规则。 |
 
-两项大模型功能的背景见本机 `graduation-work/英语词义学习系统-开题报告写作指南.md`。它们还没有确定的接口契约。先梳理输入、权限、模型配置与失败回退，保留已有词典查词、按释义建卡和 FSRS 复习流程。
+两项大模型功能的背景见本机 `graduation-work/英语词义学习系统-开题报告写作指南.md`。例句生成尚无接口约定，保留已有词典查词、按释义建卡和 FSRS 复习流程。
 
 ## Ant Design 迁移
 
@@ -38,7 +63,7 @@
 
 ## 恢复现场
 
-1. 在仓库根目录阅读 [AGENTS.md](../../AGENTS.md)，运行 `git status -sb`、`git log -5 --oneline` 和 `git diff --stat`。从 `feature/reading-tasks` 切出独立分支，按功能提交。
+1. 按顶部步骤核对当前分支。后续新功能从已包含前置改动的分支切出，按功能提交。
 2. 前端先读 [DESIGN.md](../../DESIGN.md)，先验桌面再验窄屏。文字至少 12px，间距用 4px 或 6px 的倍数。检查键盘、加载、空状态和错误反馈。
 
 ## 后续顺序
@@ -69,6 +94,7 @@
 
 ## 验证记录
 
+- 12 月 20 日，原句问答[后端专项测试](../../server/tests/v1/reading_tasks/test_questions.py) 9 项通过，包含三项模型配置分别缺失的情况。模型响应由本地 HTTP 传输层模拟，隔离测试容器已回收。上次后端全量为 165 项通过，早于新增的两项配置测试。前端构建和相关 Oxlint 通过，保留原有大包警告。[问答浏览器测试](../../web/tests/questions.test.mjs)先测 1440px 后测 320px，5 个场景全部通过，覆盖选词定位、键盘发送、关闭后忽略迟到回答、失败重试和任务不可访问时返回首页。学习、邀请和班级另 18 个场景通过。浏览器均使用模拟接口。
 - 12 月 20 日，后端全量 158 项通过。新增[退班、删班集成测试](../../server/tests/v1/study/test_study_api.py)，使用 Testcontainers 的 PostgreSQL 和 Redis，覆盖权限、旧邀请失效、重新加入、统计保留、原卡复习和阅读窗口心跳。前端构建、相关 Oxlint 和 18 个离线浏览器场景通过，其中[退班与删班](../../web/tests/classes.test.mjs) 5 个。先测 1440px 再测 320px。浏览器使用模拟接口，尚未与真实后端联调。
 - 12 月 19 日，[班级邀请离线测试](../../web/tests/invitations.test.mjs) 的 7 个场景通过。1440px 桌面与 320px 窄屏下验证生成和复制、重置与撤销、角色区分、登录返回、暗号重试、失效链接和重复加入。接口与剪贴板均为模拟，尚未进行真实师生联调。
 - 12 月 19 日，学习页构建、相关 Oxlint 检查和 [6 个离线浏览器场景](../../web/tests/study.test.mjs) 通过。使用 1440px 和 320px 宽度，覆盖今日学习卡、刷新后重新取卡、例句展开、四档评分、连续取卡、取卡重试、评分响应丢失、空队列和不可用卡片。服务端响应由测试模拟。
