@@ -4,7 +4,7 @@
 
 ## 本轮交接
 
-**2026-12-20 · 学生端班级累计数已实现。** 最近六个功能分支的提交依次包含在 `feature/class-sense-count`。下次先核对远端备份和集成状态，手工验收留到最后统一进行。
+**2026-12-20 · 六项功能统一通过 [PR #13](https://github.com/ZadenYip/vibe/pull/13) 集成到 `feature/reading-tasks`。** 合并后继续处理 Compose 演示，手工验收留到最后统一进行。
 
 ### 班级新增学习释义总数
 
@@ -26,9 +26,9 @@ git log -8 --oneline
 git diff --stat
 ```
 
-当前工作分支为 `feature/class-sense-count`，从 `90b0a90` 切出。保留用户对 `.gitignore` 中 `tmp/` 的修改，不暂存该文件、本机 `.env`、临时截图、词库或毕业设计材料。
+以 `feature/reading-tasks` 为集成分支。核对 `git branch --contains 78a3223` 即可确认哪些本地分支包含六项功能的全部提交。保留用户对 `.gitignore` 中 `tmp/` 的修改，不暂存该文件、本机 `.env`、临时截图、词库或毕业设计材料。
 
-| 本地分支（按依赖顺序） | 已完成的工作 |
+| 开发时的分支（按依赖顺序） | 已完成的工作 |
 | --- | --- |
 | `feature/reading-tasks` | `9029774`，功能集成目标。已含教师任务、学生阅读、计时、查词建卡、复习、邀请及词典导入器 |
 | `feature/student-leave-class` | `51c4e29`，退班保留个人卡片和历史统计 |
@@ -36,14 +36,14 @@ git diff --stat
 | `feature/reading-sentence-qa` | `a5899b5`，[原句问答](api.md#原句问答) |
 | `feature/sense-examples` | `29a53d9`，[简单例句](review.md#按义项生成简单例句)。`9c80d4e`，统一验收清单 |
 | `feature/invite-student-registration` | `d7ebee9`，[学生注册与邀请入班](api.md#学生注册与邀请入班)，注册后保留邀请码，学生确认才入班 |
-| `feature/class-sense-count` | 学生班级累计新增释义数，跨任务、跨班级按首次来源计数 |
+| `feature/class-sense-count` | `78a3223`，学生班级累计新增释义数，跨任务、跨班级按首次来源计数 |
 
-远端为 `ZadenYip/vibe`，本地目录仍为 `exit-127`。用户已确认以上六个功能分支推送到同名分支备份。未合入集成分支，保持 `main` 不变。
+远端为 `ZadenYip/vibe`，本地目录仍为 `exit-127`。上表保留开发时的分支名供追溯，分支清理后可通过提交号查看改动。保持 `main` 不变。
 
 ## 后续顺序
 
-1. 核对分支提交关系和已有 PR。若仍为线性历史，建议从 `feature/class-sense-count` 向 `feature/reading-tasks` 提一个 PR 即可覆盖这六项功能。创建 PR、合并和清理旧分支前另行确认。
-2. 再处理独立的 Compose 演示分支，见下方部署说明。
+1. 核对 [PR #13](https://github.com/ZadenYip/vibe/pull/13) 的合并状态，同步集成分支。该 PR 已覆盖上述六项功能，无需再逐个提 PR。
+2. 继续使用已有的 `feature/compose-demo` 和草稿 [PR #7](https://github.com/ZadenYip/vibe/pull/7) 处理演示部署，见下方说明。
 3. [完整词典导入器](../../server/scripts/import_dictionary.py)已完成。文件离线校验通过，含 67,984 个词条、73,208 个词性、99,244 个释义和 129,186 条例句。实际数据库试运行与正式导入待做，按[导入指南](dictionary-import.md)先用独立空库，核对 RN 样例。早期 `plan` 分支提到验证后整理 seed SQL，现有导入流程使用 JSONL，是否另交付 seed SQL 待定。
 4. 模型由用户指定。[server/.env.example](../../server/.env.example) 中 `OPENAI_MODEL`、`OPENAI_BASE_URL`、`OPENAI_API_KEY` 均留空，缺一项不调用模型。已有库启用例句前需执行 [003_generated_examples.sql](../../docker/pg/init-scripts/003_generated_examples.sql)，开发库尚未迁移。默认开启 `EXAMPLES_REVIEW`。不擅自发送真实文章或更改本机配置。
 
