@@ -25,9 +25,11 @@ async function checkLayout(page) {
   const issues = await page.locator('main').evaluate(main => {
     const errors = []
     if (document.documentElement.scrollWidth > innerWidth) errors.push('horizontal overflow')
-    for (const el of main.querySelectorAll('*')) {
+    for (const el of document.querySelectorAll('main *, [role=dialog] *')) {
       if (!el.clientWidth || ![...el.childNodes].some(n => n.nodeType === 3 && n.data.trim())) continue
       if (parseFloat(getComputedStyle(el).fontSize) < 12) errors.push(el.textContent)
+      const rect = el.getBoundingClientRect()
+      if (rect.left < 0 || rect.right > innerWidth) errors.push(el.textContent)
     }
     const buttons = [...main.querySelectorAll('footer button')].map(el => el.getBoundingClientRect())
     for (const [i, a] of buttons.entries()) {
@@ -52,6 +54,7 @@ test('学习概览与连续取卡（仅使用本地构建和模拟接口）', as
   let draw = route => route.fulfill({ json: { card } })
   let review
   let generate
+  let history
   page.on('pageerror', err => errors.push(err.message))
   await page.route('**/*', route => {
     const request = route.request()
@@ -60,6 +63,7 @@ test('学习概览与连续取卡（仅使用本地构建和模拟接口）', as
     const path = url.pathname
     if (path === '/v1/auth/me') return route.fulfill({ json: { id: 1, role: 1 } })
     if (path === '/v1/study/overview') return route.fulfill({ json: counts })
+    if (path.endsWith('/reviewHistory')) return history(route, path)
     if (path === '/v1/study:generateExamples') return generate(route)
     if (path === '/v1/study:draw') {
       draws.push(request.postDataJSON())
@@ -169,6 +173,62 @@ test('学习概览与连续取卡（仅使用本地构建和模拟接口）', as
     assert.equal(await button('开始学习').count(), 0)
   })
 
+  const dialog = page.getByRole('dialog', { name: '复习记录' })
+  const progress = {
+    state: 1, reviewCount: 8, dueTime: '2026-12-20T16:05:00Z',
+    recentReviews: [1, 2, 3, 4, 1].map((rating, i) => ({
+      reviewTime: `2026-12-20T15:0${5 - i}:00Z`, rating, durationMs: 800 + i * 1000,
+    })),
+  }
+  await scenario('翻面后按需查看本义项记录，失败可重试，换卡清除进度', '/study/review', async () => {
+    const requests = []
+    const wait = Promise.withResolvers()
+    history = async (route, path) => {
+      requests.push([route.request().method(), path])
+      if (requests.length === 1) {
+        await wait.promise
+        return route.fulfill({ status: 503, json: {} })
+      }
+      return route.fulfill({ json: requests.length === 2 ? progress : {
+        state: 0, reviewCount: 0, dueTime: null, recentReviews: [],
+      } })
+    }
+    await button('查看答案').waitFor()
+    assert.equal(await button('复习记录').count(), 0)
+    await button('查看答案').press('Enter')
+    await button('复习记录').waitFor()
+    assert.deepEqual(requests, [])
+    await button('复习记录').press('Enter')
+    await dialog.getByText('正在读取复习记录').waitFor()
+    wait.resolve()
+    await dialog.getByText('暂时无法读取复习记录。').waitFor()
+    await button('重试').press('Enter')
+    await dialog.getByText('累计评分 8 次').waitFor()
+    await dialog.getByText('学习中').waitFor()
+    await dialog.getByText(/bank.*河岸/).waitFor()
+    await dialog.getByText('很轻松').waitFor()
+    await dialog.getByText(/2026\/12\/21 00:05:00/).waitFor()
+    assert.equal(await dialog.locator('time').count(), 6)
+    await checkLayout(page)
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    assert.equal(reviews.length, 0)
+    draw = route => route.fulfill({ json: { card: {
+      ...card, cardId: 8, senseId: 13, content: { ...card.content, targetDefinition: '银行' },
+    } } })
+    await button('记住了').click()
+    await button('查看答案').click()
+    await button('复习记录').click()
+    await dialog.getByText(/bank.*银行/).waitFor()
+    await dialog.getByText('这个义项还没有评分记录。').waitFor()
+    assert.equal(await dialog.locator('time').count(), 0)
+    await button('返回学习').press('Enter')
+    await dialog.waitFor({ state: 'hidden' })
+    assert.ok(await button('记住了').isEnabled())
+    assert.deepEqual(requests, [7, 7, 8].map(id => ['GET', `/v1/study/cards/${id}/reviewHistory`]))
+    assert.equal(reviews.length, 1)
+  })
+
   const withExamples = (items = generatedExamples) => route => route.fulfill({ json: {
     card: { ...card, content: { ...card.content, generatedExamples: items, canGenerate: true } },
   } })
@@ -214,6 +274,17 @@ test('学习概览与连续取卡（仅使用本地构建和模拟接口）', as
   })
 
   await page.setViewportSize({ width: 320, height: 640 })
+  await scenario('窄屏查看五条记录，关闭弹窗仍可继续评分', '/study/review', async () => {
+    history = route => route.fulfill({ json: progress })
+    await button('查看答案').click()
+    await button('复习记录').click()
+    await dialog.getByText('最近 5 次评分（北京时间）').waitFor()
+    await checkLayout(page)
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    assert.ok(await button('记住了').isEnabled())
+    assert.equal(reviews.length, 0)
+  })
   await scenario('窄屏旧卡手动生成，正在生成时可继续评分，成功后保留词典', '/study', async () => {
     draw = withExamples([])
     await button('开始学习').click()

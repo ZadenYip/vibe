@@ -195,6 +195,7 @@
 | --- | --- | --- | --- |
 | 查询个人学习概览 | `GET /v1/study/overview` | 无 | `200`，返回 `totalCount`、`dueCount`、`newCount`、`earlyCount` |
 | 取下一张卡 | `POST /v1/study:draw` | `mode`，值为 `normal` 或 `early` | `200`，返回 `card`；无可取卡时 `card` 为 `null` |
+| 查看当前义项的复习记录 | `GET /v1/study/cards/{card_id}/reviewHistory` | 无 | `200`，返回学习阶段、累计评分次数、当前到期时间和最近五次评分 |
 | 生成简单例句 | `POST /v1/study:generateExamples` | `cardId`、可选的 `regenerate` | `200`，返回 `generatedExamples`，不改变评分或队列 |
 | 提交评分 | `POST /v1/study:review` | `cardId`、`rating`、`durationMs` | 每个合法评分请求返回 `204 No Content` |
 
@@ -252,6 +253,23 @@
 | `card.content.canGenerate` | 服务端模型已配置且有释义文本时为 `true`。已保存的例句在停用模型后仍可读取 |
 
 可空的音标、词性、释义和例句译文字段固定出现，缺失时返回 `null`。零条例句时返回 `contexts: []`。查词与加入学习使用数字 `defId`，复习卡片的数字 `senseId` 指向同一释义。无可取卡时返回 `{"card":null}`。
+
+### 查看复习记录
+
+学生在答案面点击「复习记录」时，以取卡返回的 `cardId` 请求本人的卡片。只读查询使用同一个数据库快照，响应不缓存。
+
+```json
+{
+  "state": 1,
+  "reviewCount": 1,
+  "dueTime": "2026-12-20T09:01:00Z",
+  "recentReviews": [
+    {"reviewTime": "2026-12-20T09:00:00Z", "rating": 1, "durationMs": 3100}
+  ]
+}
+```
+
+`state` 的 0、1、2、3 分别对应新卡、学习、复习、重学。`reviewCount` 取卡片的 `repetitions`，新卡返回 0、`dueTime: null` 和空数组。日志按评分时间倒序，时间相同按日志 ID 倒序，最多五条。评分 1–4 与提交评分时一致。未登录返回 401，非学生返回 403，卡片不存在、已停止或属于他人均返回 404 `LEARNING_CARD_NOT_FOUND`，卡片 ID 非法返回 422。
 
 ### 生成简单例句
 

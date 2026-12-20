@@ -109,6 +109,13 @@ async function request<T>(path: string, method = 'GET', data?: unknown, timeout 
 }
 
 export type StudyOverview = { totalCount: number; newCount: number; dueCount: number; earlyCount: number }
+export const ratingLabels = ['忘记了', '困难', '记住了', '很轻松'] as const
+export type ReviewHistory = {
+  state: 0 | 1 | 2 | 3
+  reviewCount: number
+  dueTime: string | null
+  recentReviews: { reviewTime: string; rating: 1 | 2 | 3 | 4; durationMs: number }[]
+}
 export type SentenceContext = { start: number; sentence: string; selection: string }
 
 export const api = {
@@ -119,6 +126,8 @@ export const api = {
   review: (cardId: number, rating: number, durationMs: number) =>
     request<void>('/study:review', 'POST', { cardId, rating, durationMs }, 15000),
   studyOverview: () => request<StudyOverview>('/study/overview', 'GET', undefined, 15000),
+  reviewHistory: (cardId: number, signal: AbortSignal) =>
+    request<ReviewHistory>(`/study/cards/${cardId}/reviewHistory`, 'GET', undefined, 15000, signal),
   askSentence: (classId: number, taskId: number, body: SentenceContext & { question: string }, signal: AbortSignal) =>
     request<{ answer: string }>(`/classes/${classId}/readingTasks/${taskId}:askSentence`, 'POST', body, 30_000, signal),
   lookupWord: (classId: number, taskId: number, word: string) =>

@@ -1,18 +1,15 @@
 from datetime import UTC, datetime, timedelta, timezone
-
-from fastapi import APIRouter
-from pydantic import BaseModel
-from sqlalchemy import column, func, select, table
-
 from typing import Literal
-from fastapi import HTTPException, Response
-from pydantic import ConfigDict, Field
-from sqlalchemy import text
-from v1.study import examples
-from v1.study.schedule import schedule
+
+from fastapi import APIRouter, HTTPException, Path, Response
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import column, func, select, table, text
+
 from infra import chat
 from infra.pg.pg import PGSessionDep
 from v1.auth.session import StudentUser
+from v1.study import examples
+from v1.study.schedule import schedule
 
 router = APIRouter(tags=["个人学习"])
 router.include_router(examples.router)
@@ -52,6 +49,47 @@ async def overview(user: StudentUser, session: PGSessionDep) -> Overview:
     ).select_from(cards).where(cards.c.student_id == user.user_id)
     result = await session.execute(query)
     return Overview.model_validate(result.mappings().one())
+
+
+class ReviewEntry(BaseModel):
+    reviewTime: datetime
+    rating: int
+    durationMs: int
+
+
+class ReviewHistory(BaseModel):
+    state: int
+    reviewCount: int
+    dueTime: datetime | None
+    recentReviews: list[ReviewEntry]
+
+
+@router.get("/study/cards/{card_id}/reviewHistory")
+async def review_history(
+    user: StudentUser, session: PGSessionDep, response: Response,
+    card_id: int = Path(gt=0, le=2**63 - 1),
+) -> ReviewHistory:
+    # Read the schedule and its most recent ratings in one database snapshot.
+    rows = (await session.exec(text("""
+        SELECT c.state, c.repetitions, c.due, r.review_time, r.rating, r.duration_ms
+        FROM learning_cards c
+        LEFT JOIN review_logs r ON r.card_id = c.id
+        WHERE c.student_id = :student AND c.id = :card AND c.queue >= 0
+        ORDER BY r.review_time DESC, r.id DESC
+        LIMIT 5
+    """), params={"student": user.user_id, "card": card_id})).all()
+    if not rows:
+        raise HTTPException(404, detail={"code": "LEARNING_CARD_NOT_FOUND", "message": "卡片不可用"})
+    response.headers["Cache-Control"] = "no-store"
+    card = rows[0]
+    return ReviewHistory(
+        state=card.state, reviewCount=card.repetitions,
+        dueTime=card.due if card.state != 0 else None,
+        recentReviews=[
+            ReviewEntry(reviewTime=row.review_time, rating=row.rating, durationMs=row.duration_ms)
+            for row in rows if row.review_time is not None
+        ],
+    )
 
 
 class Draw(BaseModel):

@@ -377,6 +377,62 @@ async def add_card(engine, student, sense, queue=0):
         """), {"student": student, "sense": sense, "queue": queue})
 
 
+async def test_review_history_is_read_only_and_scoped_to_one_sense(backend, student):
+    client = backend.client
+    first = await add_card(backend.engine, student, 1)
+    second = await add_card(backend.engine, student, 2)
+    url = f"/v1/study/cards/{first}/reviewHistory"
+    empty = {"state": 0, "reviewCount": 0, "dueTime": None, "recentReviews": []}
+    response = await client.get(url)
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == empty
+    for index, rating in enumerate([1, 2, 3, 4, 1, 3]):
+        result = await client.post("/v1/study:review", json={
+            "cardId": first, "rating": rating, "durationMs": 1000 + index,
+        })
+        assert result.status_code == 204, result.text
+
+    async with backend.engine.begin() as db:
+        # Equal timestamps must still yield the newest five submissions, in order.
+        await db.execute(text("UPDATE review_logs SET review_time = '2026-12-20 01:00:00+00'"))
+        snapshot = text("SELECT * FROM learning_cards WHERE id=:card")
+        before = (await db.execute(snapshot, {"card": first})).one()
+    history = (await client.get(url)).json()
+    assert history["reviewCount"] == 6
+    assert history["state"] == before.state
+    assert datetime.fromisoformat(history["dueTime"]) == before.due
+    assert [(item["rating"], item["durationMs"]) for item in history["recentReviews"]] == [
+        (3, 1005), (1, 1004), (4, 1003), (3, 1002), (2, 1001),
+    ]
+    assert (await client.get(f"/v1/study/cards/{second}/reviewHistory")).json() == empty
+    async with backend.engine.connect() as db:
+        assert (await db.execute(snapshot, {"card": first})).one() == before
+        assert await db.scalar(text("SELECT count(*) FROM review_logs")) == 6
+
+
+async def test_review_history_access_after_leaving_and_across_accounts(backend, reading_member):
+    client = backend.client
+    card = await current_card(client)
+    url = f"/v1/study/cards/{card['cardId']}/reviewHistory"
+    assert (await client.post("/v1/classes/1:leave")).status_code == 204
+    assert (await client.get(url)).status_code == 200
+    assert (await client.get("/v1/study/cards/0/reviewHistory")).status_code == 422
+    async with backend.engine.begin() as db:
+        await db.execute(text("UPDATE learning_cards SET queue=-1 WHERE id=:id"), {"id": card["cardId"]})
+    assert (await client.get(url)).status_code == 404
+    async with backend.engine.begin() as db:
+        await db.execute(text("UPDATE learning_cards SET queue=0 WHERE id=:id"), {"id": card["cardId"]})
+    client.cookies.set(SESSION_COOKIE_NAME, "reading-owner")
+    assert (await client.get(url)).status_code == 403
+    client.cookies.clear()
+    assert (await client.get(url)).status_code == 401
+    other = await client.post("/v1/auth/register", json={"log_id": "other", "password": "password123", "role": 1})
+    assert other.status_code == 200
+    denied = await client.get(url)
+    assert denied.status_code == 404 and denied.json()["detail"]["code"] == "LEARNING_CARD_NOT_FOUND"
+
+
 async def test_new_card_blocks_early_draw(backend, student, monkeypatch):
     class Clock(datetime):
         @classmethod

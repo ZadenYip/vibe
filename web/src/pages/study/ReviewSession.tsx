@@ -1,10 +1,11 @@
 import { Button, Card } from 'antd'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { api, ApiError, errorMessage, type StudyCard } from '../../services/api'
+import { api, ApiError, errorMessage, ratingLabels, type StudyCard } from '../../services/api'
 import { ErrorPanel, LoadingInline, Notice } from '../../components/common/ui'
 import { useAuth } from '../auth/AuthContext'
 import ReviewExamples from './ReviewExamples'
+import ReviewHistoryButton from './ReviewHistoryButton'
 import './study.css'
 
 export default function ReviewSession() {
@@ -81,11 +82,12 @@ export default function ReviewSession() {
         {content.targetDefinition && <strong>{content.targetDefinition}</strong>}
         {content.sourceDefinition && <p>{content.sourceDefinition}</p>}
         {!content.sourceDefinition && !content.targetDefinition && <p>暂无释义</p>}
+        <ReviewHistoryButton card={card} disabled={!!saving || !!error} />
       </section>}
       <ReviewExamples key={round} card={card} answer={answer} disabled={saving !== undefined || !!error} />
       <footer>
         {!answer ? <Button type="primary" onClick={() => setAnswer(true)}>查看答案</Button>
-          : ['忘记了', '困难', '记住了', '很轻松'].map((label, i) =>
+          : ratingLabels.map((label, i) =>
             <Button key={label} danger={i === 0} type={i === 2 ? 'primary' : 'default'}
               loading={saving === i + 1} disabled={!!saving || !!error} onClick={() => rate(i + 1)}>{label}</Button>)}
       </footer>
