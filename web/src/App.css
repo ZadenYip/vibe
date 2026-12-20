@@ -99,7 +99,16 @@
 
 .login-page { grid-template-columns: minmax(0, 420px); }
 .login-intro { margin: 8px 0 24px; }
-.login-footnote { margin-top: 24px; font-size: 13px; }
+.login-footnote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  margin-top: 16px;
+  gap: 4px;
+}
+.login-footnote .ant-btn { padding-inline: 4px; }
+.login-form .muted-label { font-size: var(--ant-font-size-sm); }
 .login-form, .create-class-form, .editor-main, .editor-field,
 .form-field, .task-row-main, .task-list {
   display: flex;
@@ -132,6 +141,7 @@
 .stats-block .ant-table-thead > tr > th { font-size: 12px; }
 
 @media (max-width: 760px) {
+  .login-page { padding: 16px; }
   .ant-layout.workspace { --page-gutter: 16px; }
   .workspace .workspace-bar { gap: 12px; height: auto; flex-wrap: wrap; line-height: 48px; }
   .workspace-bar .ant-tag { display: none; }

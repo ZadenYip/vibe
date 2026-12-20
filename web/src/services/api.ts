@@ -128,7 +128,9 @@ export const api = {
     request<ReadingTask>(`/classes/${classId}/readingTasks/${taskId}`),
   readingEvent: (classId: number, taskId: number, action: 'enter' | 'heartbeat', windowId: string) =>
     request<void>(`/classes/${classId}/readingTasks/${taskId}:${action}`, 'POST', { windowId }, 15_000),
-  me: () => request<CurrentUser>('/auth/me'),
+  me: () => request<CurrentUser>('/auth/me', 'GET', undefined, 15_000),
+  registerStudent: (logId: string, password: string) =>
+    request<{ id: number }>('/auth/register', 'POST', { log_id: logId, password, role: 1 }, 15_000),
   login: (logId: string, password: string) =>
     request<{ message: string; id: number }>('/auth/login', 'POST', { log_id: logId, password }),
   logout: () => request<void>('/auth/logout', 'POST'),

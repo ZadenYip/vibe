@@ -9,9 +9,17 @@
 - 资源名 `name` 使用路径字符串，例如 `classes/10000/readingTasks/20000`。其他公开标量 ID 在 JSON 中使用数字，数据库 ID 使用 `BIGINT`。导入和响应前核对词典 ID 处于前端安全整数范围内。
 - 参考：[资源名 AIP-122](https://google.aip.dev/122)、[创建 AIP-133](https://google.aip.dev/133)、[更新 AIP-134](https://google.aip.dev/134)、[自定义方法 AIP-136](https://google.aip.dev/136)、[请求去重 AIP-155](https://google.aip.dev/155)、[部分响应 AIP-157](https://google.aip.dev/157)、[分页 AIP-158](https://google.aip.dev/158)。
 
+## 学生注册与邀请入班
+
+未登录用户可从普通登录页或老师分享的 `/join-class?invite_code=...` 链接选择「注册学生账号」。页面通过路由状态保留原站内路径。注册与登录之间切换保留登录 ID，清空密码和确认密码。
+
+1. 通过 `POST /v1/auth/register` 提交 `log_id`、`password`、`role`。学生页面固定传 `role: 1`，登录 ID 为 3–16 个字符，作为初始昵称。注册密码为 8–16 个字符，前端比对两次输入。邀请码、入班暗号及确认密码均不随注册提交。原有账号登录仍允许 6–16 个字符的密码。
+2. 注册成功返回 `200`、`id` 和登录会话 Cookie。页面调用 `GET /v1/auth/me` 确认学生身份与账号 ID，再回到原邀请或普通班级列表。若会话无法确认，提示使用新账号登录，不自动重复注册。`409 LOGIN_ID_ALREADY_EXISTS` 时可修改 ID 或返回登录。
+3. 回到邀请页时预填邀请码，暗号留空。仅在主动点击「确认加入」后请求 `POST /v1/classes:join`。邀请已失效时可替换新码，已创建的学生账号仍然可用。
+
 ## 登录状态与退出
 
-教师前端使用现有登录 Cookie 和 Redis 会话，并通过以下接口恢复页面状态及退出：
+师生共用登录 Cookie 和 Redis 会话，通过以下接口恢复页面状态及退出。
 
 | 操作 | 方法与路径 | 成功响应 | 其他响应 |
 | --- | --- | --- | --- |

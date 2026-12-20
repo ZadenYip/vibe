@@ -8,6 +8,8 @@
 
 ### 本地进度和恢复步骤
 
+当前分支 `feature/invite-student-registration` 从验收清单提交 `9c80d4e` 切出。[学生注册与邀请入班](api.md#学生注册与邀请入班)复用后端注册会话。普通登录页和邀请入口都可以注册学生账号。手工验收见清单 A3a–A3c，后续合入顺序排在 `feature/sense-examples` 之后。
+
 1. 先读根目录 `AGENTS.md`、`DESIGN.md`，运行 `git status -sb`、`git log -5 --oneline` 和 `git diff --stat`。本地分支依次叠加，`feature/reading-tasks` 为 `9029774`，退班为 `51c4e29`，删班为 `36a0da9`，原句问答为 `a5899b5`，随后是简单例句。四项尚未推送、创建 PR 或合并。远端写入待用户明确确认，保持 main 不变。
 2. 原句问答复验通过。以下命令用于复跑，后端测试会启动隔离的 PostgreSQL 和 Redis 临时容器。
 
@@ -93,6 +95,8 @@ git diff --check
 先找已有任务 **A Walk by the River**，缺失时再创建。正文为 “I left the bank at five. Then I sat on the bank of the river.”。选中第二个 bank，点「查词典」，选择「河岸」加入学习。翻卡例句应为 “We sat on the bank of the river.”。已添加过的释义不会重复建卡。教师端检查阅读时长、查词次数和新增释义数。
 
 ## 验证记录
+
+- 12 月 20 日，邀请注册分支前端构建和相关 Oxlint 通过。浏览器使用模拟接口，先检查 1440px 再检查 320px。窄屏网络失败后重试曾超时，补充错误清除断言后邀请专项 11 个场景和串行回归共 29 个场景均通过。后端 `tests/v1/auth` 和 `tests/v1/classes` 共 79 项通过，隔离容器已回收。真实师生联调留待统一验收。
 
 - 12 月 20 日，简单例句分支在 server 下执行 `.\.venv\Scripts\python.exe -m pytest -o addopts= -q --tb=short tests/v1/study tests/v1/reading_tasks tests/test_import_dictionary.py`，105 项通过。隔离 PostgreSQL 和 Redis 容器已回收。覆盖模型模拟、词形与数量、重复过滤、语义复核失败、跨学生复用、个人重新生成、限流、轮换、未迁移库回退等。前端构建与相关 Oxlint 通过。并行浏览器运行出现退班和问答弹窗超时，web 下改用 `node --test --test-concurrency=1 tests/study.test.mjs tests/questions.test.mjs tests/invitations.test.mjs tests/classes.test.mjs`，原超时设置下 25 个场景通过。
 

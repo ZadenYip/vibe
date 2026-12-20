@@ -10,7 +10,7 @@
 
 ## 下次从这里继续
 
-退班、删班、[原句问答](reading-tasks/api.md#原句问答)和[按义项生成简单例句](reading-tasks/review.md#按义项生成简单例句)已在本地分支完成。模型配置按用户要求留空，真实模型效果待验收。详见[最新交接](reading-tasks/handoff.md#本轮交接)。
+本地分支已支持[学生注册与邀请入班](reading-tasks/api.md#学生注册与邀请入班)、退班、删班、[原句问答](reading-tasks/api.md#原句问答)和[按义项生成简单例句](reading-tasks/review.md#按义项生成简单例句)。模型配置按用户要求留空，手工验收统一留到之后进行。详见[最新交接](reading-tasks/handoff.md#本轮交接)。
 
 词典官方 ID 与 Epoch 毫秒时间采用 `BIGINT`，内部外键采用 `ON DELETE RESTRICT`，已确认。复习取卡返回独立的 `card.content`，前端用固定模板组织正反面。卡片字段去掉 Audio，可空文本固定返回 `null`，英美音标分别提供，公开标量 ID 使用 JSON 数字。[表设计](reading-tasks/data-model.md#postgresql-适配) · [复习卡片内容](reading-tasks/review.md#复习卡片内容)
 
