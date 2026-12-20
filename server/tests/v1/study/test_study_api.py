@@ -167,6 +167,47 @@ async def test_unmigrated_database_keeps_dictionary_and_review(backend, student,
             await db.execute(text("ALTER TABLE unavailable_examples RENAME TO generated_examples"))
 
 
+async def test_class_sense_count_follows_first_source_across_pages_and_classes(backend, student):
+    client = backend.client
+    first = "/v1/classes/1/readingTasks"
+    second = "/v1/classes/2/readingTasks"
+    async with backend.engine.begin() as db:
+        await db.execute(text("INSERT INTO classes(id,owner,name) VALUES (2,1,'Other')"))
+        await db.execute(text("INSERT INTO class_members(class_id,user_id) VALUES (2,:student)"),
+                         {"student": student})
+        await db.execute(text("""
+            INSERT INTO articles(id,uploaded_by,uploaded_in_class_id,content)
+            SELECT n,1,CASE WHEN n = 12 THEN 2 ELSE 1 END,'Read' FROM generate_series(2,12) n
+        """))
+        await db.execute(text("""
+            INSERT INTO reading_tasks(id,class_id,article_id,created_by,status,published_by,published_at,title)
+            SELECT id,uploaded_in_class_id,id,1,'published',1,now(),'Reading' FROM articles WHERE id > 1
+        """))
+
+    assert (await client.get(first)).json()["myClassNewSenseCount"] == 0
+    for task in (f"{first}/1", f"{first}/2", f"{second}/12"):
+        assert (await client.post(f"{task}:addToLearning", json={"defId": 1})).status_code == 204
+    for page, size, on_page in [(1, 10, 0), (2, 1, 1), (3, 0, 0)]:
+        result = (await client.get(first, params={"page": page})).json()
+        assert result["myClassNewSenseCount"] == 1
+        assert len(result["readingTasks"]) == size
+        assert sum(task["myStats"]["newSenseCount"] for task in result["readingTasks"]) == on_page
+    assert (await client.get(second)).json()["myClassNewSenseCount"] == 0
+    assert (await client.post(f"{second}/12:addToLearning", json={"defId": 2})).status_code == 204
+    assert (await client.get(second)).json()["myClassNewSenseCount"] == 1
+    assert (await client.get(first)).json()["myClassNewSenseCount"] == 1
+
+    client.cookies.clear()
+    other = await client.post("/v1/auth/register", json={"log_id": "other", "password": "password123", "role": 1})
+    async with backend.engine.begin() as db:
+        await db.execute(text("INSERT INTO class_members(class_id,user_id) VALUES (1,:student)"),
+                         {"student": other.json()["id"]})
+    assert (await client.get(first)).json()["myClassNewSenseCount"] == 0
+    for sense in (1, 2):
+        assert (await client.post(ADD, json={"defId": sense})).status_code == 204
+    assert (await client.get(first)).json()["myClassNewSenseCount"] == 2
+
+
 async def test_lookup_to_review_preserves_selected_sense(backend, student):
     client = backend.client
     base = "/v1/classes/1/readingTasks"
@@ -175,6 +216,7 @@ async def test_lookup_to_review_preserves_selected_sense(backend, student):
     definitions = lookup.json()["senses"][0]["definitions"]
     assert [item["definition"]["target"] for item in definitions] == ["解读", "攻读"]
     selected = definitions[1]["defId"]
+    assert (await client.get(base)).json()["myClassNewSenseCount"] == 0
     for _ in range(2):
         added = await client.post(f"{base}/1:addToLearning", json={"defId": selected})
         assert added.status_code == 204, added.text
@@ -195,6 +237,7 @@ async def test_lookup_to_review_preserves_selected_sense(backend, student):
         "/v1/study:review", json={"cardId": card["cardId"], "rating": 3, "durationMs": 1500}
     )
     assert reviewed.status_code == 204, reviewed.text
+    assert (await client.get(base)).json()["myClassNewSenseCount"] == 1
     async with backend.engine.connect() as db:
         result = await db.execute(text("""
             SELECT student_id, source_task_id, source_article_id, repetitions, rating, duration_ms
@@ -226,6 +269,7 @@ async def reading_member(backend, student):
 async def assert_task_hidden_and_card_reviewable(client):
     assert (await client.get("/v1/classes")).json() == []
     assert (await client.get("/v1/classes/1")).status_code == 404
+    assert (await client.get("/v1/classes/1/readingTasks")).status_code == 404
     task = "/v1/classes/1/readingTasks/1"
     assert (await client.get(f"{task}?view=FULL")).status_code == 404
     assert (await client.post(f"{task}:lookupWord", json={"word": "read"})).status_code == 404
@@ -243,7 +287,9 @@ async def test_leave_preserves_review_and_rejoin_restores_stats(backend, student
     student_session, invite_code = reading_member
     client = backend.client
     base = "/v1/classes/1/readingTasks"
-    before = (await client.get(base)).json()["readingTasks"][0]["myStats"]
+    before_page = (await client.get(base)).json()
+    assert before_page["myClassNewSenseCount"] == 1
+    before = before_page["readingTasks"][0]["myStats"]
     assert before["lookupCount"] == before["newSenseCount"] == 1
     left = await client.post("/v1/classes/1:leave")
     assert left.status_code == 204 and not left.content
@@ -252,6 +298,7 @@ async def test_leave_preserves_review_and_rejoin_restores_stats(backend, student
 
     client.cookies.set(SESSION_COOKIE_NAME, "reading-owner")
     assert (await client.post("/v1/classes/1:leave")).status_code == 403
+    assert "myClassNewSenseCount" not in (await client.get(base)).json()
     stats = (await client.get(f"{base}/1/studentStats")).json()["studentStats"]
     assert len(stats) == 1
     assert stats[0]["studentId"] == student and stats[0]["hasLeftClass"] is True
@@ -260,7 +307,7 @@ async def test_leave_preserves_review_and_rejoin_restores_stats(backend, student
     client.cookies.set(SESSION_COOKIE_NAME, student_session)
     joined = await client.post("/v1/classes:join", json={"invite_code": invite_code})
     assert joined.status_code == 200 and joined.json() is True
-    assert (await client.get(base)).json()["readingTasks"][0]["myStats"] == before
+    assert (await client.get(base)).json() == before_page
     assert (await client.post(f"{base}/1:addToLearning", json={"defId": 2})).status_code == 204
     assert (await client.get("/v1/study/overview")).json()["totalCount"] == 1
 

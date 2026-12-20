@@ -17,7 +17,7 @@ async function checkLayout(page) {
         errors.push(el.textContent)
       }
     }
-    const actions = [...document.querySelectorAll('.class-heading button, .ant-modal-footer button')]
+    const actions = [...document.querySelectorAll('.class-summary > *, .class-heading button, .ant-modal-footer button')]
     for (const [index, button] of actions.entries()) {
       const a = button.getBoundingClientRect()
       for (const other of actions.slice(index + 1)) {
@@ -33,7 +33,7 @@ async function checkLayout(page) {
   assert.deepEqual(issues, [])
 }
 
-test('学生退班与教师删班（模拟接口）', async t => {
+test('班级累计数、学生退班与教师删班（模拟接口）', async t => {
   const browser = await chromium.launch()
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
@@ -63,7 +63,9 @@ test('学生退班与教师删班（模拟接口）', async t => {
     }
     if (pathname === '/v1/classes/12') return route.fulfill({ json: classroom })
     if (pathname === '/v1/classes/12/readingTasks') {
-      return route.fulfill({ json: { readingTasks: [], page: 1, totalPages: 0 } })
+      return route.fulfill({ json: { readingTasks: [], page: 1, totalPages: 0,
+        ...(user.role === 1 && { myClassNewSenseCount: 0 }),
+      } })
     }
     if (pathname === '/v1/classes') {
       lists++
@@ -77,6 +79,7 @@ test('学生退班与教师删班（模拟接口）', async t => {
   async function openClass() {
     await page.goto(origin + '/classes/12')
     await page.getByText('暂无已发布任务').waitFor()
+    assert.equal(await page.getByText('我在本班累计新增 0 个释义').count(), user.role === 1 ? 1 : 0)
   }
 
   await t.test('教师不能退班，学生可以用键盘打开和取消', async () => {
@@ -143,6 +146,45 @@ test('学生退班与教师删班（模拟接口）', async t => {
     assert.deepEqual(requests, [['DELETE', '/v1/classes/12', null]])
     await page.keyboard.press('Escape')
     await dialog.waitFor({ state: 'hidden' })
+  })
+
+  await t.test('加载和失败时隐藏累计数，键盘重试及翻页后显示本人的班级累计数', async t => {
+    user = { id: 2, role: 1 }
+    const url = origin + '/v1/classes/12/readingTasks*'
+    const gate = Promise.withResolvers()
+    t.after(() => page.unroute(url))
+    let failed = true
+    await page.route(url, async route => {
+      if (failed) {
+        await gate.promise
+        return route.fulfill({ status: 503, json: { detail: { message: '任务暂不可用' } } })
+      }
+      const current = Number(new URL(route.request().url()).searchParams.get('page'))
+      const task = {
+        name: 'classes/12/readingTasks/' + current, title: '阅读任务 ' + current,
+        publishTime: '2026-12-19T12:00:00Z',
+        myStats: { readingDurationSeconds: 0, lookupCount: 0, newSenseCount: current },
+      }
+      return route.fulfill({ json: {
+        readingTasks: [task], page: current, totalPages: 2, myClassNewSenseCount: 3,
+      } })
+    })
+    await page.goto(origin + '/classes/12')
+    await page.getByText('正在读取班级任务').waitFor()
+    assert.equal(await page.getByText(/累计新增/).count(), 0)
+    gate.resolve()
+    await page.getByText('任务暂不可用').waitFor()
+    assert.equal(await page.getByText(/累计新增/).count(), 0)
+    failed = false
+    await page.getByRole('button', { name: /重\s*试/ }).press('Enter')
+    await page.getByText('我在本班累计新增 3 个释义').waitFor()
+    await checkLayout(page)
+    await page.locator('.ant-pagination-item-2').getByRole('button').press('Enter')
+    await page.getByText('阅读任务 2').waitFor()
+    await page.getByText('我在本班累计新增 3 个释义').waitFor()
+    await page.getByText(/查词 0 次 · 新增 2 个释义/).waitFor()
+    await page.setViewportSize({ width: 320, height: 640 })
+    await checkLayout(page)
   })
 
   await page.setViewportSize({ width: 320, height: 640 })

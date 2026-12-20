@@ -74,7 +74,7 @@
 | [原句问答](#原句问答) | `POST /v1/classes/{class_id}/readingTasks/{task_id}:askSentence` | 返回 `200` 和 `{"answer":"..."}` |
 | 加入学习 | `POST /v1/classes/{class_id}/readingTasks/{task_id}:addToLearning` | 已确认，请求体只传 `defId`，首次和重复加入均返回 `204 No Content` |
 | 教师查看任务统计 | `GET /v1/classes/{class_id}/readingTasks/{task_id}/studentStats?page=1` | 首期交付接口和教师页面 |
-| 班级阅读任务列表 | `GET /v1/classes/{class_id}/readingTasks?page=1` | 已确认。老师和学生共用此路径，按页码查询。仅学生响应中的每条任务带本人的 `myStats`。 |
+| 班级阅读任务列表 | `GET /v1/classes/{class_id}/readingTasks?page=1` | 师生共用。仅学生响应包含顶层 `myClassNewSenseCount` 和每条任务的 `myStats`。 |
 | 师生查看已发布任务详情 | `GET /v1/classes/{class_id}/readingTasks/{task_id}` | 学生阅读页与教师编辑页取正文时均传 `view=FULL` |
 | 老师修改已发布任务 | `PATCH /v1/classes/{class_id}/readingTasks/{task_id}` | 部分更新请求、成功响应和字段校验错误已确认 |
 
@@ -100,6 +100,7 @@
 ### 任务列表与教师统计
 
 - 班级列表返回 `readingTasks`、`page` 和 `totalPages`。仅列出本班已发布任务，按发布时间降序，同一时间按任务 ID 降序。每项包含 `name`、`title`、`publishTime`。仅学生响应另含本人的 `myStats`，其中 `readingDurationSeconds`、`lookupCount`、`newSenseCount` 均为非负整数，无记录时三项均为 `0`。
+- 学生任务列表顶层的 `myClassNewSenseCount` 是本人首次从本班任务加入学习的义项总数。按学习卡的 `source_task_id` 关联来源任务统计，跨任务、跨班重复加入只归首次来源，同词不同义分别计数。无记录返回 `0`，翻页或请求超出范围的页码时总数不变。退班后无法访问，重入后保留原累计数。教师响应省略此字段。
 - 教师统计返回 `studentStats`、`page` 和 `totalPages`。每行包含数字 `studentId`（行标识）、昵称 `nickname`、布尔值 `hasLeftClass`，以及上述三项统计字段。先列全部在班成员，无记录者补零，再列有该任务统计记录的退班学生，两组各按学生 ID 升序。按完整名单排序后分页。列表、详情和统计查询均为只读。
 
 两种列表均固定每页 10 条。省略 `page` 取 `1`，只接受正整数字面值。零、负数、小数（包括 `1.0`）或非数字均返回 `422`。成功响应的 `page` 是请求页码，`totalPages` 是总条数除以 10 后向上取整。分页栏只显示页码，总页数为零时隐藏。
@@ -292,7 +293,7 @@
 
 ## 修改已发布任务
 
-老师用 `PATCH` 提交 `title`、`requirements` 和 `content` 中的任意改动，省略的字段保留原值。多个窗口分别修改不同字段时，各自的修改都保留。同一字段以最后一次成功保存的值为准。提交的阅读要求为 `null`、空串或纯空白时清空，学生看到「暂无要求」。标题和正文仍须满足发布时的非空和字数要求。
+老师用 `PATCH` 提交 `title`、`requirements` 和 `content` 中的任意改动，省略的字段保留原值。多个窗口分别修改不同字段时，各自的修改都保留。同一字段以最后一次成功保存的值为准。提交的阅读要求为 `null`、空串或纯空白时清空，学生看到「暂无额外要求」。标题和正文仍须满足发布时的非空和字数要求。
 
 | PATCH 请求体 | 结果 |
 | --- | --- |

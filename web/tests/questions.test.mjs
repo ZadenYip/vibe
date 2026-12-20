@@ -27,6 +27,11 @@ test('阅读原句问答（模拟接口）', async t => {
     const { origin: host, pathname, search } = new URL(req.url())
     if (host !== origin) return route.abort()
     if (pathname === '/v1/auth/me') return route.fulfill({ json: { id: 2, role: 1 } })
+    if (pathname === '/v1/classes/1') return route.fulfill({ json: { id: 1, name: '阅读班', member_count: 2 } })
+    if (pathname === '/v1/classes/1/readingTasks') return route.fulfill({ json: {
+      page: 1, totalPages: 1, myClassNewSenseCount: cards.length,
+      readingTasks: [{ name: task.slice(4), title: 'The River', publishTime: '2026-12-19T12:00:00Z' }],
+    } })
     if (pathname === task) return route.fulfill({ json: {
       name: task.slice(4), title: 'The River', publishTime: '2026-12-19T12:00:00Z',
       ...(search === '?view=FULL' && { content }),
@@ -76,7 +81,9 @@ test('阅读原句问答（模拟接口）', async t => {
     }), [])
   }
 
-  await page.goto(origin + '/classes/1/tasks/2')
+  await page.goto(origin + '/classes/1')
+  await page.getByText('我在本班累计新增 0 个释义').waitFor()
+  await page.getByRole('link', { name: 'The River' }).press('Enter')
   await button('开始阅读').click()
   await text.waitFor()
   await t.test('直接选择短语，提交时才发送原句和准确位置，保留纯文本回答', async () => {
@@ -120,6 +127,14 @@ test('阅读原句问答（模拟接口）', async t => {
     assert.deepEqual(cards, [{ defId: 9 }])
     await button('关闭').click()
     await page.getByRole('dialog').waitFor({ state: 'hidden' })
+  })
+
+  await t.test('加入学习后返回班级，自动刷新累计数', async () => {
+    await page.getByRole('link', { name: /返回任务列表/ }).press('Enter')
+    await page.getByText('我在本班累计新增 1 个释义').waitFor()
+    await page.getByRole('link', { name: 'The River' }).press('Enter')
+    await button('开始阅读').click()
+    await text.waitFor()
   })
 
   await t.test('关闭等待中的问答，重新选择后忽略之前的结果', async () => {

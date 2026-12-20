@@ -3,7 +3,7 @@ import { useAuth } from '../auth/AuthContext'
 import { formatDuration } from '../../services/api'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { api, errorMessage, formatDate, type ClassRoom, type ReadingTask, taskIdFromName } from '../../services/api'
+import { api, errorMessage, formatDate, type ClassRoom, type TaskPage, taskIdFromName } from '../../services/api'
 import { ErrorPanel, Pagination, LoadingScreen } from '../../components/common/ui'
 import ClassInvitation from './ClassInvitation'
 import ClassRemoval from './ClassRemoval'
@@ -24,9 +24,9 @@ function ClassDetail({ classId, currentPage }: { classId: number; currentPage: n
   const student = user?.role === 1
   const navigate = useNavigate()
   const [classroom, setClassroom] = useState<(ClassRoom & { member_count: number }) | null>(null)
-  const [tasks, setTasks] = useState<ReadingTask[]>([])
+  const [taskPage, setTaskPage] = useState<TaskPage>()
+  const { readingTasks: tasks = [], totalPages = 0, myClassNewSenseCount } = taskPage ?? {}
   const [, setPage] = useSearchParams()
-  const [totalPages, setTotalPages] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [creatingDraft, setCreatingDraft] = useState(false)
@@ -34,11 +34,10 @@ function ClassDetail({ classId, currentPage }: { classId: number; currentPage: n
   useEffect(() => {
     if (!loading) return
     let active = true
-    Promise.all([api.classDetail(classId), api.tasks(classId, currentPage)]).then(([classData, taskPage]) => {
+    Promise.all([api.classDetail(classId), api.tasks(classId, currentPage)]).then(([classData, taskData]) => {
       if (!active) return
       setClassroom(classData)
-      setTasks(taskPage.readingTasks)
-      setTotalPages(taskPage.totalPages)
+      setTaskPage(taskData)
       setError('')
     }).catch(caught => {
       if (active) setError(errorMessage(caught))
@@ -71,6 +70,9 @@ function ClassDetail({ classId, currentPage }: { classId: number; currentPage: n
               <div className="class-summary">
                 <h1>{classroom?.name}</h1>
                 <Tag color="blue">{classroom?.member_count ?? 0} 位学生</Tag>
+                {student && myClassNewSenseCount != null && (
+                  <Tag color="cyan">我在本班累计新增 {myClassNewSenseCount} 个释义</Tag>
+                )}
               </div>
               {classroom?.description && <p>{classroom.description}</p>}
             </div>

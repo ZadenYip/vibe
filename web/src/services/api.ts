@@ -60,6 +60,7 @@ export type StudentStats = ReadingCounts & {
   hasLeftClass: boolean
 }
 export type Page<T> = { page: number; totalPages: number } & T
+export type TaskPage = Page<{ readingTasks: ReadingTask[]; myClassNewSenseCount?: number }>
 
 export class ApiError extends Error {
   readonly status: number
@@ -149,7 +150,7 @@ export const api = {
   deleteClass: (classId: number) =>
     request<void>(`/classes/${classId}`, 'DELETE', undefined, 15_000),
   tasks: (classId: number, page: number) =>
-    request<Page<{ readingTasks: ReadingTask[] }>>(`/classes/${classId}/readingTasks?page=${page}`),
+    request<TaskPage>(`/classes/${classId}/readingTasks?page=${page}`),
   getOrCreateDraft: (classId: number) =>
     request<TaskDraft>(`/classes/${classId}/readingTasks:getOrCreateDraft`, 'POST'),
   saveDraft: (classId: number, taskId: number, draft: Pick<TaskDraft, 'title' | 'requirements' | 'content'>) =>
