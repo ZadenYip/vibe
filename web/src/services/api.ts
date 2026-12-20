@@ -10,6 +10,7 @@ export type DictionaryEntry = {
 }
 
 type BilingualText = { src: string; target: string }
+export type GeneratedExample = { sentence: string; translation: string; targetForm: string }
 export type StudyCard = {
   cardId: number
   senseId: number
@@ -20,6 +21,8 @@ export type StudyCard = {
     sourceDefinition: string | null
     targetDefinition: string | null
     contexts: { text: string; translation: string | null }[]
+    generatedExamples?: GeneratedExample[]
+    canGenerate?: boolean
   }
 }
 
@@ -108,6 +111,8 @@ export type StudyOverview = { totalCount: number; newCount: number; dueCount: nu
 export type SentenceContext = { start: number; sentence: string; selection: string }
 
 export const api = {
+  generateExamples: (cardId: number, regenerate: boolean, signal: AbortSignal) =>
+    request<{ generatedExamples: GeneratedExample[] }>('/study:generateExamples', 'POST', { cardId, regenerate }, 60_000, signal),
   draw: () =>
     request<{ card: StudyCard | null }>('/study:draw', 'POST', { mode: 'normal' }, 15000),
   review: (cardId: number, rating: number, durationMs: number) =>

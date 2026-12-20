@@ -1,13 +1,11 @@
 import asyncio
 import json
 import logging
-import os
-from functools import lru_cache
 
 from fastapi import APIRouter, HTTPException
-from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, ConfigDict, Field
 
+from infra import chat
 from infra.pg.pg import PGSessionDep
 from infra.redis import RedisDep
 from v1.auth.session import StudentUser
@@ -53,19 +51,10 @@ def question_context(content: str, body: SentenceQuestion) -> dict[str, str]:
     }
 
 
-@lru_cache(maxsize=1)
-def question_model() -> ChatOpenAI:
-    model = os.getenv("OPENAI_MODEL", "").strip()
-    base_url = os.getenv("OPENAI_BASE_URL", "").strip()
-    if not model or not base_url or not os.getenv("OPENAI_API_KEY", "").strip():
-        raise ValueError("Missing model configuration")
-    return ChatOpenAI(model=model, base_url=base_url, timeout=20, max_retries=0, max_tokens=768)
-
-
 async def answer_question(context: dict[str, str]) -> str:
     try:
         async with asyncio.timeout(25):
-            reply = await question_model().ainvoke([
+            reply = await chat.model().ainvoke([
                 ("system", INSTRUCTION),
                 ("human", json.dumps(context, ensure_ascii=False)),
             ])

@@ -186,6 +186,7 @@
 | --- | --- | --- | --- |
 | 查询个人学习概览 | `GET /v1/study/overview` | 无 | `200`，返回 `totalCount`、`dueCount`、`newCount`、`earlyCount` |
 | 取下一张卡 | `POST /v1/study:draw` | `mode`，值为 `normal` 或 `early` | `200`，返回 `card`；无可取卡时 `card` 为 `null` |
+| 生成简单例句 | `POST /v1/study:generateExamples` | `cardId`、可选的 `regenerate` | `200`，返回 `generatedExamples`，不改变评分或队列 |
 | 提交评分 | `POST /v1/study:review` | `cardId`、`rating`、`durationMs` | 每个合法评分请求返回 `204 No Content` |
 
 取卡请求示例：
@@ -210,6 +211,8 @@
       "partOfSpeech": "noun",
       "sourceDefinition": "a registered nurse ; also used after the name of a registered nurse",
       "targetDefinition": "注册护士（可用于姓名后）",
+      "canGenerate": false,
+      "generatedExamples": [],
       "contexts": [
         {
           "text": "An RN makes about $30 an hour in this city.",
@@ -236,8 +239,30 @@
 | `card.content.partOfSpeech` | 所选释义经 `word_pos_id` 关联的 `word_poses.part_of_speech`，缺失时返回 `null` |
 | `card.content.sourceDefinition`、`targetDefinition` | 所选释义的 `definitions.def_src`、`def_tgt` |
 | `card.content.contexts[].text`、`translation` | 通过所选释义 ID 读取的 `examples.ex_src`、`ex_tgt`，按 `exp_id` 升序组装。译文缺失时为 `null` |
+| `card.content.generatedExamples` | 三条简单例句，按当前卡片已评分次数轮换顺序。无结果时为 `[]`，词典例句仍在 `contexts` 中 |
+| `card.content.canGenerate` | 服务端模型已配置且有释义文本时为 `true`。已保存的例句在停用模型后仍可读取 |
 
 可空的音标、词性、释义和例句译文字段固定出现，缺失时返回 `null`。零条例句时返回 `contexts: []`。查词与加入学习使用数字 `defId`，复习卡片的数字 `senseId` 指向同一释义。无可取卡时返回 `{"card":null}`。
+
+### 生成简单例句
+
+首次 `:addToLearning` 创建卡片并提交事务后，若模型已配置，后台按所选义项生成一组三句。建卡仍返回 `204`，不等模型。重复加入不触发生成。取卡始终只读。
+
+旧卡补生成或失败后重试时，向 `POST /v1/study:generateExamples` 发送 `{"cardId":20001}`。只接受本人可用卡片的正整数 ID，服务端从卡片读取义项。默认复用已有结果。翻面后点击「重新生成例句」发送 `{"cardId":20001,"regenerate":true}`，成功后仅为当前卡片替换结果。客户端不传词条、释义或提示词。示例响应如下。
+
+```json
+{
+  "generatedExamples": [
+    {"sentence":"My parents run a small hotel.","targetForm":"run","translation":"我父母经营一家小旅馆。"},
+    {"sentence":"She runs a shop near our school.","targetForm":"runs","translation":"她在我们学校附近开店。"},
+    {"sentence":"He ran a farm with his brother.","targetForm":"ran","translation":"他曾和哥哥一起经营农场。"}
+  ]
+}
+```
+
+未登录、非学生、卡片不可用或参数无效分别返回 `401`、`403`、`404 LEARNING_CARD_NOT_FOUND`、`422`。同一共享义项或同一张个人卡片正在生成时返回 `409 EXAMPLES_PENDING`。Redis 限制每名学生每 60 秒最多发起 10 批生成，自动、手动共用额度，复用结果不计数，超限返回 `429 EXAMPLES_LIMIT`。模型不可用、超时或结果未通过校验返回 `503 EXAMPLES_UNAVAILABLE`。失败保留原例句，仍可评分。详见[生成与复核规则](review.md#按义项生成简单例句)。
+
+### 评分
 
 评分请求示例：
 

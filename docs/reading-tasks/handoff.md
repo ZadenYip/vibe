@@ -4,11 +4,11 @@
 
 ### 2026-12-20 下次从这里开始
 
-**下一步确认「按所选义项生成例句」的触发时机、保存方式和展示规则。** 原句问答已在 `feature/reading-sentence-qa` 完成本地复验。建议由学生主动生成，保留词典例句，生成结果单独保存。方案待确认，维持现有建卡和 FSRS 调度流程。
+**下一步联调阅读建卡与连续复习。** `feature/sense-examples` 从原句问答 `a5899b5` 切出，新增[简单例句](review.md#按义项生成简单例句)。模型配置留空，现有开发库未迁移。启用前需在目标库执行 `003_generated_examples.sql` 并由用户指定兼容模型。验收时对照 `run` 的「经营」和「跑步」义，抽查难度、义项、翻译，验证同一张卡评分后轮换、刷新不换、个人重生成不影响其他学生。
 
 ### 本地进度和恢复步骤
 
-1. 先读根目录 `AGENTS.md`、`DESIGN.md`，运行 `git status -sb`、`git log -4 --oneline` 和 `git diff --stat`。本地分支依次叠加，`feature/reading-tasks` 为 `9029774`，退班分支为 `51c4e29`，删班分支和问答分支的起点为 `36a0da9`。尚未推送、创建 PR 或合并这三项。此前自动审批因远端地址和远程写入授权拒绝推送。已确认新旧仓库 ID 均为 1420823942 并更新 origin，尚待用户明确确认是否推送及合并。不要改动 main。
+1. 先读根目录 `AGENTS.md`、`DESIGN.md`，运行 `git status -sb`、`git log -5 --oneline` 和 `git diff --stat`。本地分支依次叠加，`feature/reading-tasks` 为 `9029774`，退班为 `51c4e29`，删班为 `36a0da9`，原句问答为 `a5899b5`，随后是简单例句。四项尚未推送、创建 PR 或合并。远端写入待用户明确确认，保持 main 不变。
 2. 原句问答复验通过。以下命令用于复跑，后端测试会启动隔离的 PostgreSQL 和 Redis 临时容器。
 
 ```powershell
@@ -31,7 +31,7 @@ git diff --check
 
 ### 分支与验收约定
 
-- 退班、删班、原句问答的分支依次为 `feature/student-leave-class`、`feature/teacher-delete-class`、`feature/reading-sentence-qa`。获准后按此顺序合入 `feature/reading-tasks`。开始前检查分支及 PR 状态。
+- 获准后按 `feature/student-leave-class`、`feature/teacher-delete-class`、`feature/reading-sentence-qa`、`feature/sense-examples` 的顺序合入 `feature/reading-tasks`。开始前检查分支及 PR 状态。
 - GitHub 仓库已改名为 `ZadenYip/vibe`，本地 origin 已更新，目录仍叫 `exit-127`。按功能分支提交，PR 目标为 `feature/reading-tasks`，保持 `main` 不变。
 - 本轮获准运行 Docker 和 Testcontainers。数据库测试使用隔离容器，不操作真实班级或开发库。未经明确要求，不执行真实词库导入或代启动、重启前后端服务。[PR #7](https://github.com/ZadenYip/vibe/pull/7) 保持草稿，待实际部署验收。
 
@@ -46,14 +46,14 @@ git diff --check
 
 - 在[班级详情](../../web/src/pages/classes/ClassPage.tsx)，学生可退出班级，仅所属教师可删除班级。共用[确认弹窗](../../web/src/pages/classes/ClassRemoval.tsx)，成功后返回「我的班级」刷新列表。退班保留统计，重入后沿用。删班后旧邀请失效。两种操作均保留个人学习卡。
 
-## 待开发功能
+## 模型功能验收
 
-| 功能 | 已有依据 | 还缺什么 |
+| 功能 | 实现说明 | 待验收内容 |
 | --- | --- | --- |
 | 阅读原句问答 | [接口约定](api.md#原句问答) | 本地复验通过。模型配置按用户要求留空，尚未进行真实模型联调。 |
-| 按所选义项生成例句 | 本地开题材料中的例句生成设想 | 当前[复习约定](review.md#复习卡片内容)直接使用词典例句。引入生成例句前需确认保存方式、触发时机和展示规则。 |
+| 按所选义项生成例句 | [生成与轮换](review.md#按义项生成简单例句) | 本地已实现。真实模型与现有开发库待验收。 |
 
-两项大模型功能的背景见本机 `graduation-work/英语词义学习系统-开题报告写作指南.md`。例句生成尚无接口约定，保留已有词典查词、按释义建卡和 FSRS 复习流程。
+两项大模型功能的背景见本机 `graduation-work/英语词义学习系统-开题报告写作指南.md`。两项功能共用同一组 `OPENAI_*` 配置。例句仅发送词典材料及上一组例句，自动生成与手动生成均有频率限制。见[例句接口](api.md#生成简单例句)。
 
 ## Ant Design 迁移
 
@@ -93,6 +93,8 @@ git diff --check
 先找已有任务 **A Walk by the River**，缺失时再创建。正文为 “I left the bank at five. Then I sat on the bank of the river.”。选中第二个 bank，点「查词典」，选择「河岸」加入学习。翻卡例句应为 “We sat on the bank of the river.”。已添加过的释义不会重复建卡。教师端检查阅读时长、查词次数和新增释义数。
 
 ## 验证记录
+
+- 12 月 20 日，简单例句分支在 server 下执行 `.\.venv\Scripts\python.exe -m pytest -o addopts= -q --tb=short tests/v1/study tests/v1/reading_tasks tests/test_import_dictionary.py`，105 项通过。隔离 PostgreSQL 和 Redis 容器已回收。覆盖模型模拟、词形与数量、重复过滤、语义复核失败、跨学生复用、个人重新生成、限流、轮换、未迁移库回退等。前端构建与相关 Oxlint 通过。并行浏览器运行出现退班和问答弹窗超时，web 下改用 `node --test --test-concurrency=1 tests/study.test.mjs tests/questions.test.mjs tests/invitations.test.mjs tests/classes.test.mjs`，原超时设置下 25 个场景通过。
 
 - 12 月 20 日，原句问答[后端专项测试](../../server/tests/v1/reading_tasks/test_questions.py) 9 项通过，包含三项模型配置分别缺失的情况。模型响应由本地 HTTP 传输层模拟，隔离测试容器已回收。上次后端全量为 165 项通过，早于新增的两项配置测试。前端构建和相关 Oxlint 通过，保留原有大包警告。[问答浏览器测试](../../web/tests/questions.test.mjs)先测 1440px 后测 320px，5 个场景全部通过，覆盖选词定位、键盘发送、关闭后忽略迟到回答、失败重试和任务不可访问时返回首页。学习、邀请和班级另 18 个场景通过。浏览器均使用模拟接口。
 - 12 月 20 日，后端全量 158 项通过。新增[退班、删班集成测试](../../server/tests/v1/study/test_study_api.py)，使用 Testcontainers 的 PostgreSQL 和 Redis，覆盖权限、旧邀请失效、重新加入、统计保留、原卡复习和阅读窗口心跳。前端构建、相关 Oxlint 和 18 个离线浏览器场景通过，其中[退班与删班](../../web/tests/classes.test.mjs) 5 个。先测 1440px 再测 320px。浏览器使用模拟接口，尚未与真实后端联调。

@@ -27,6 +27,7 @@ def test_first_rating_and_reload(rating):
 @pytest.mark.anyio
 async def test_draw_without_examples():
     session = AsyncMock()
+    session.scalar.return_value = None
     session.execute.return_value = Mock()
     session.execute.return_value.all.return_value = [SimpleNamespace(
         id=7, sense_id=10, target_word="test", phonetic_bre=None, phonetic_ame=None,
@@ -34,6 +35,7 @@ async def test_draw_without_examples():
     )]
     result = await draw(Draw(mode="early"), SimpleNamespace(user_id=2), session)
     assert result["card"]["content"]["contexts"] == []
+    assert result["card"]["content"]["generatedExamples"] == []
     assert result["card"]["senseId"] == 10
     assert session.execute.await_args.args[1]["early"]
     session.commit.assert_not_awaited()

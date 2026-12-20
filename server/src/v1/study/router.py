@@ -8,11 +8,14 @@ from typing import Literal
 from fastapi import HTTPException, Response
 from pydantic import ConfigDict, Field
 from sqlalchemy import text
+from v1.study import examples
 from v1.study.schedule import schedule
+from infra import chat
 from infra.pg.pg import PGSessionDep
 from v1.auth.session import StudentUser
 
 router = APIRouter(tags=["个人学习"])
+router.include_router(examples.router)
 EAST_EIGHT = timezone(timedelta(hours=8))
 cards = table("learning_cards", column("student_id"), column("queue"), column("due"))
 
@@ -66,7 +69,7 @@ class Review(BaseModel):
 # Normal draws exhaust today's queue. Legacy early requests only accept priority 2.
 DRAW = text("""
     WITH candidate AS (
-        SELECT id, sense_id, target_word,
+        SELECT id, sense_id, target_word, repetitions,
             CASE WHEN queue = 0 THEN 1 WHEN due <= :now THEN 0 ELSE 2 END AS priority
         FROM learning_cards
         WHERE student_id = :student AND (
@@ -102,6 +105,8 @@ async def draw(body: Draw, user: StudentUser, session: PGSessionDep):
             "phonetic": {"bre": card.phonetic_bre, "ame": card.phonetic_ame},
             "partOfSpeech": card.part_of_speech,
             "sourceDefinition": card.def_src, "targetDefinition": card.def_tgt,
+            "generatedExamples": await examples.for_review(session, card),
+            "canGenerate": chat.configured() and bool(card.def_src or card.def_tgt),
             "contexts": [{"text": row.ex_src, "translation": row.ex_tgt}
                          for row in rows if row.ex_src is not None],
         },

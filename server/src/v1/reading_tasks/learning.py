@@ -2,12 +2,14 @@ import asyncio
 
 import simplemma
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from infra import chat
 from infra.pg.pg import PGSessionDep
+from v1.study.examples import after_add
 from v1.auth.session import StudentUser
 from v1.reading_tasks.common_router import ResourceId
 from v1.reading_tasks.deps import ReadingTaskQuerySvcDep
@@ -91,7 +93,7 @@ ADD = text("""
         ON CONFLICT (student_id, task_id) DO UPDATE
         SET new_sense_count = reading_stats.new_sense_count + 1, updated_at = CURRENT_TIMESTAMP
     )
-    SELECT EXISTS (SELECT 1 FROM target)
+    SELECT EXISTS (SELECT 1 FROM target), EXISTS (SELECT 1 FROM created)
 """)
 
 
@@ -153,15 +155,20 @@ async def lookup_word(
 async def add_to_learning(
     class_id: ResourceId, task_id: ResourceId, body: AddSense,
     user: StudentUser, service: ReadingTaskQuerySvcDep, session: PGSessionDep,
+    request: Request, background: BackgroundTasks,
 ) -> Response:
     try:
         task, _ = await service.published(class_id, task_id, user)
         result = await session.execute(ADD, {
             "student": user.user_id, "task": task_id, "article": task.article_id, "sense": body.defId,
         })
-        if not result.scalar_one():
+        found, created = result.one()
+        if not found:
             raise HTTPException(404, detail={"code": "DEFINITION_NOT_FOUND", "message": "释义不存在"})
         await session.commit()
+        if created and chat.configured():
+            state = request.app.state
+            background.add_task(after_add, state.pg_engine, state.redis, user.user_id, body.defId)
         return Response(status_code=204)
     except (SQLAlchemyError, OSError) as exc:
         raise unavailable() from exc

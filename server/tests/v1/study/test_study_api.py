@@ -1,4 +1,6 @@
+import json
 from datetime import UTC, datetime
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -6,7 +8,7 @@ from sqlalchemy import text
 
 from v1.auth.roles import Role
 from v1.auth.session import SESSION_COOKIE_NAME, UserSession
-from v1.study import router
+from v1.study import router, simple_examples
 
 pytestmark = pytest.mark.anyio
 
@@ -42,6 +44,129 @@ async def student(backend):
     return response.json()["id"]
 
 
+ADD = "/v1/classes/1/readingTasks/1:addToLearning"
+GENERATE = "/v1/study:generateExamples"
+EXAMPLES = [
+    {"sentence": "I read law at a small college.", "targetForm": "read", "translation": "我在一所小学院攻读法律。"},
+    {"sentence": "She reads history at the local university.", "targetForm": "reads", "translation": "她在当地大学读历史。"},
+    {"sentence": "My brother went abroad to read English.", "targetForm": "read", "translation": "我哥哥出国攻读英语。"},
+]
+
+
+@pytest.fixture
+def provider(backend, monkeypatch):
+    for name in ("OPENAI_MODEL", "OPENAI_BASE_URL", "OPENAI_API_KEY"):
+        monkeypatch.setenv(name, "simulation")
+    complete = AsyncMock(side_effect=[
+        json.dumps({"examples": EXAMPLES}), '{"accepted":[true,true,true]}',
+    ])
+    monkeypatch.setattr(simple_examples, "complete", complete)
+    return complete
+
+
+async def current_card(client):
+    result = await client.post("/v1/study:draw", json={"mode": "normal"})
+    return result.json()["card"]
+
+
+async def test_generated_examples_ownership_sharing_and_rotation(backend, student, provider):
+    client = backend.client
+    for _ in range(2):
+        assert (await client.post(ADD, json={"defId": 2})).status_code == 204
+    assert provider.await_count == 2
+    assert provider.await_args_list[0].args[1] == {
+        "word": "read", "partOfSpeech": "verb", "sourceDefinition": "study", "targetDefinition": "攻读",
+        "referenceExamples": ["I read law."], "previousExamples": [],
+    }
+    card = await current_card(client)
+    assert card["content"]["generatedExamples"] == EXAMPLES
+    assert card["content"]["contexts"][0]["text"] == "I read law."
+    request = {"cardId": card["cardId"]}
+    cached = await client.post(GENERATE, json=request)
+    assert cached.json()["generatedExamples"] == EXAMPLES and provider.await_count == 2
+    assert (await client.post("/v1/study:review", json=request | {"rating": 1, "durationMs": 900})).status_code == 204
+    rotated = EXAMPLES[1:] + EXAMPLES[:1]
+    assert (await current_card(client))["content"]["generatedExamples"] == rotated
+
+    personal = [item | {"sentence": item["sentence"].replace("law", "music").replace(
+        "history", "art").replace("English", "math"), "translation": translation}
+        for item, translation in zip(EXAMPLES, ["我在一所小学院攻读音乐。", "她在当地大学读艺术。", "我哥哥出国攻读数学。"])]
+    provider.side_effect = [json.dumps({"examples": personal}), '{"accepted":[true,true,true]}']
+    refreshed = await client.post(GENERATE, json=request | {"regenerate": True})
+    assert refreshed.json()["generatedExamples"] == personal[1:] + personal[:1]
+    assert (await current_card(client))["content"]["generatedExamples"] == personal[1:] + personal[:1]
+    provider.side_effect = TimeoutError("private details")
+    failed = await client.post(GENERATE, json=request | {"regenerate": True})
+    assert failed.status_code == 503 and "private details" not in failed.text
+    assert (await current_card(client))["content"]["generatedExamples"] == personal[1:] + personal[:1]
+
+    client.cookies.clear()
+    assert (await client.post(GENERATE, json=request)).status_code == 401
+    other = await client.post("/v1/auth/register", json={"log_id": "other", "password": "password123", "role": 1})
+    async with backend.engine.begin() as db:
+        await db.execute(text("INSERT INTO class_members(class_id,user_id) VALUES (1,:student)"),
+                         {"student": other.json()["id"]})
+    assert (await client.post(GENERATE, json=request)).status_code == 404
+    assert (await client.post(ADD, json={"defId": 2})).status_code == 204
+    assert (await current_card(client))["content"]["generatedExamples"] == EXAMPLES
+    assert provider.await_count == 5
+
+
+async def test_background_failure_and_limits_keep_card_reviewable(backend, student, provider):
+    client = backend.client
+    provider.side_effect = ["{}", "{}"]
+    assert (await client.post(ADD, json={"defId": 2})).status_code == 204
+    card = await current_card(client)
+    assert card["content"]["generatedExamples"] == []
+    assert card["content"]["contexts"][0]["text"] == "I read law."
+    request = {"cardId": card["cardId"]}
+    assert (await client.post(GENERATE, json=request | {"defId": 1})).status_code == 422
+    async with backend.redis.lock("examples:sense:2", timeout=30):
+        assert (await client.post(GENERATE, json=request)).status_code == 409
+    await backend.redis.set(f"examples:limit:{student}", 10)
+    assert (await client.post(GENERATE, json=request)).status_code == 429
+    assert provider.await_count == 2
+    assert (await client.post("/v1/study:review", json=request | {"rating": 3, "durationMs": 1})).status_code == 204
+
+
+async def test_old_card_can_generate_without_touching_schedule_or_other_senses(backend, student, provider, monkeypatch):
+    client = backend.client
+    with monkeypatch.context() as local:
+        local.delenv("OPENAI_MODEL")
+        assert (await client.post(ADD, json={"defId": 2})).status_code == 204
+        assert (await client.post(ADD, json={"defId": 1})).status_code == 204
+    assert not provider.await_count
+    card = await current_card(client)
+    assert card["content"]["canGenerate"]
+    assert card["content"]["generatedExamples"] == []
+    generated = await client.post(GENERATE, json={"cardId": card["cardId"]})
+    assert generated.json()["generatedExamples"] == EXAMPLES
+    async with backend.engine.begin() as db:
+        assert await db.scalar(text("SELECT sum(repetitions) FROM learning_cards")) == 0
+        assert await db.scalar(text("SELECT count(*) FROM review_logs")) == 0
+        await db.execute(text("UPDATE learning_cards SET queue = -1 WHERE sense_id = 2"))
+    other = await current_card(client)
+    assert other["senseId"] == 1 and other["content"]["generatedExamples"] == []
+    assert (await client.post(GENERATE, json={"cardId": card["cardId"]})).status_code == 404
+
+
+async def test_unmigrated_database_keeps_dictionary_and_review(backend, student, provider):
+    client = backend.client
+    async with backend.engine.begin() as db:
+        await db.execute(text("ALTER TABLE generated_examples RENAME TO unavailable_examples"))
+    try:
+        assert (await client.post(ADD, json={"defId": 2})).status_code == 204
+        card = await current_card(client)
+        assert card["content"]["generatedExamples"] == []
+        assert card["content"]["contexts"][0]["text"] == "I read law."
+        assert not provider.await_count
+        result = await client.post("/v1/study:review", json={"cardId": card["cardId"], "rating": 2, "durationMs": 500})
+        assert result.status_code == 204
+    finally:
+        async with backend.engine.begin() as db:
+            await db.execute(text("ALTER TABLE unavailable_examples RENAME TO generated_examples"))
+
+
 async def test_lookup_to_review_preserves_selected_sense(backend, student):
     client = backend.client
     base = "/v1/classes/1/readingTasks"
@@ -61,6 +186,8 @@ async def test_lookup_to_review_preserves_selected_sense(backend, student):
     draw = await client.post("/v1/study:draw", json={"mode": "normal"})
     card = draw.json()["card"]
     assert card["senseId"] == selected
+    assert not card["content"]["canGenerate"] and card["content"]["generatedExamples"] == []
+    assert (await client.post(GENERATE, json={"cardId": card["cardId"]})).status_code == 503
     assert card["content"]["targetDefinition"] == "攻读"
     assert card["content"]["contexts"] == [{"text": "I read law.", "translation": "我攻读法律。"}]
 

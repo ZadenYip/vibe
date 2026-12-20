@@ -74,9 +74,11 @@ async def test_add_uses_authorized_task_article():
     service, session = AsyncMock(), AsyncMock()
     service.published.return_value = (SimpleNamespace(article_id=4), None)
     session.execute.return_value = Mock()
-    session.execute.return_value.scalar_one.return_value = True
+    session.execute.return_value.one.return_value = (True, False)
     user = SimpleNamespace(user_id=3)
-    response = await add_to_learning(1, 2, AddSense(defId=5), user, service, session)
+    background = Mock()
+    response = await add_to_learning(1, 2, AddSense(defId=5), user, service, session, Mock(), background)
+    background.add_task.assert_not_called()
     service.published.assert_awaited_once_with(1, 2, user)
     session.execute.assert_awaited_once_with(ADD, {"student": 3, "task": 2, "article": 4, "sense": 5})
     assert response.status_code == 204

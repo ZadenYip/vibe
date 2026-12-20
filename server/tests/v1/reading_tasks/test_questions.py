@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import text
 
 from v1.auth.session import SESSION_COOKIE_NAME
-from v1.reading_tasks import questions
+from infra import chat
 
 pytestmark = pytest.mark.anyio
 SENTENCE = "I sat on the bank."
@@ -37,7 +37,7 @@ async def reader(backend):
 
 
 @pytest.fixture(autouse=True)
-async def provider(monkeypatch):
+async def provider(monkeypatch, no_external_model):
     """Run the real model adapter with a local HTTP transport only."""
     calls = []
 
@@ -53,12 +53,12 @@ async def provider(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "test-only")
     monkeypatch.setenv("OPENAI_BASE_URL", "https://model.invalid/v1")
     monkeypatch.setenv("LANGSMITH_TRACING", "false")
-    questions.question_model.cache_clear()
+    chat.model.cache_clear()
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-        model = questions.ChatOpenAI
-        monkeypatch.setattr(questions, "ChatOpenAI", lambda **kw: model(http_async_client=client, **kw))
+        model = chat.ChatOpenAI
+        monkeypatch.setattr(chat, "ChatOpenAI", lambda **kw: model(http_async_client=client, **kw))
         yield calls
-    questions.question_model.cache_clear()
+    chat.model.cache_clear()
 
 
 async def test_question_uses_bounded_context_without_counting_lookup(backend, reader, provider):
@@ -124,7 +124,7 @@ async def test_question_failure_is_local_and_sanitized(backend, reader, provider
     if failure.startswith("OPENAI_"):
         monkeypatch.setenv(failure, "")
     else:
-        monkeypatch.setattr(questions, "ChatOpenAI", lambda **kw: FakeModel())
+        monkeypatch.setattr(chat, "ChatOpenAI", lambda **kw: FakeModel())
     result = await backend.client.post(URL, json=BODY)
     assert result.status_code == 503 and result.json()["detail"]["code"] == "READING_QA_UNAVAILABLE"
     assert "sensitive" not in result.text
