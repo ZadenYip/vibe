@@ -22,11 +22,13 @@ def assert_session_cookie(response) -> str:
 
 
 @pytest.mark.anyio
-async def test_register_creates_user_and_login_session(backend: Backend) -> None:
+@pytest.mark.parametrize("role", [1, 2], ids=["student", "teacher"])
+async def test_register_creates_user_and_login_session(backend: Backend, role: int) -> None:
     """应能注册新用户并创建登录会话。"""
+    login_id = f"new-user-{role}"
     response = await backend.client.post(
         "/v1/auth/register",
-        json={"log_id": "student-01", "password": "password-123", "role": 1},
+        json={"log_id": login_id, "password": "password-123", "role": role},
     )
 
     assert response.status_code == 200
@@ -45,15 +47,17 @@ async def test_register_creates_user_and_login_session(backend: Backend) -> None
                 {"id": body["id"]},
             )
         ).one()
-    assert user.login_id == user.nickname == "student-01"
-    assert user.role == 1
+    assert user.login_id == user.nickname == login_id
+    assert user.role == role
     assert user.password_hash != "password-123"
 
     session_data = await backend.redis.get(session_id)
     assert session_data is not None
     session = json.loads(session_data)
     assert session["user_id"] == body["id"]
-    assert session["role"] == 1
+    assert session["role"] == role
+    me = await backend.client.get("/v1/auth/me")
+    assert me.json() == {"id": body["id"], "role": role}
     assert await backend.redis.ttl(session_id) > 0
 
 

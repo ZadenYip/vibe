@@ -27,6 +27,7 @@ export type StudyCard = {
   }
 }
 
+export type RegistrationRole = 1 | 2
 export type CurrentUser = { id: number; role: number }
 export type ClassRoom = {
   id: number
@@ -150,8 +151,8 @@ export const api = {
   readingEvent: (classId: number, taskId: number, action: 'enter' | 'heartbeat', windowId: string) =>
     request<void>(`/classes/${classId}/readingTasks/${taskId}:${action}`, 'POST', { windowId }, 15_000),
   me: () => request<CurrentUser>('/auth/me', 'GET', undefined, 15_000),
-  registerStudent: (logId: string, password: string) =>
-    request<{ id: number }>('/auth/register', 'POST', { log_id: logId, password, role: 1 }, 15_000),
+  register: (logId: string, password: string, role: RegistrationRole) =>
+    request<{ id: number }>('/auth/register', 'POST', { log_id: logId, password, role }, 15_000),
   login: (logId: string, password: string) =>
     request<{ message: string; id: number }>('/auth/login', 'POST', { log_id: logId, password }),
   logout: () => request<void>('/auth/logout', 'POST'),

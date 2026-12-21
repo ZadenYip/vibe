@@ -8,7 +8,7 @@ const classroom = { id: 12, name: '英语阅读班', description: null, teacher_
 const code = '01912345-6789-7abc-8def-0123456789ab'
 const link = origin + '/join-class?invite_code=' + code
 
-test('班级邀请与加入（模拟接口）', async t => {
+test('师生注册、班级邀请与加入（模拟接口）', async t => {
   const browser = await chromium.launch()
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
@@ -21,9 +21,12 @@ test('班级邀请与加入（模拟接口）', async t => {
   let role = 2, member = false, revokeMissing = false
   let waitForRegistration
   const registrations = []
+  const classRequests = []
   const firstInvite = Promise.withResolvers()
   const created = [], joins = [], revokes = [], errors = []
   const button = name => page.getByRole('button', { name, exact: true })
+  const student = page.getByRole('radio', { name: '学生' })
+  const teacher = page.getByRole('radio', { name: '教师' })
   const visible = text => page.getByText(text, { exact: true }).waitFor()
   const phrase = page.getByLabel('加入暗号（选填）')
   const input = page.getByLabel('邀请码或邀请链接')
@@ -41,12 +44,17 @@ test('班级邀请与加入（模拟接口）', async t => {
       if (body.log_id === 'student01') return fail(409, 'LOGIN_ID_ALREADY_EXISTS')
       if (body.log_id === 'offline') return route.abort()
       if (waitForRegistration) await waitForRegistration.promise
-      if (body.log_id !== 'session-lost') role = 1
+      if (body.log_id !== 'session-lost') role = body.log_id === 'wrong-role' ? 1 : body.role
       return route.fulfill({ json: { id: 1, message: '注册成功' } })
     }
     if (pathname === '/v1/auth/login') {
-      role = 1
+      role = request.postDataJSON().log_id === 'wrong-role' ? 2 : 1
       return route.fulfill({ json: { id: 1 } })
+    }
+    if (pathname === '/v1/classes' && request.method() === 'POST') {
+      classRequests.push(request.postDataJSON())
+      if (role !== 2) return fail(403, 'FORBIDDEN')
+      return route.fulfill({ status: 201, json: { ...classroom, ...request.postDataJSON() } })
     }
     if (pathname === '/v1/classes') return route.fulfill({ json: member ? [classroom] : [] })
     if (pathname === '/v1/classes/12') return route.fulfill({ json: classroom })
@@ -82,10 +90,15 @@ test('班级邀请与加入（模拟接口）', async t => {
       const issues = []
       if (document.documentElement.scrollWidth > innerWidth) issues.push('horizontal overflow')
       for (const el of document.querySelectorAll('main *, [role=dialog] *')) {
-        if (!el.clientWidth || ![...el.childNodes].some(n => n.nodeType === 3 && n.data.trim())) continue
+        if (!el.getClientRects().length || ![...el.childNodes].some(n => n.nodeType === 3 && n.data.trim())) continue
         if (parseFloat(getComputedStyle(el).fontSize) < 12) issues.push(el.textContent)
         if (el.getBoundingClientRect().right > innerWidth) issues.push('clipped ' + el.textContent)
       }
+      const card = document.querySelector('.login-card')?.getBoundingClientRect()
+      if (card && (card.left < 16 || card.right > innerWidth - 16 || card.top + scrollY < 16)) issues.push('登录卡片贴边')
+      const roles = document.querySelector('.login-form .ant-radio-group')?.getBoundingClientRect()
+      const idLabel = document.querySelector('label[for=login-id]')?.getBoundingClientRect()
+      if (roles && idLabel.top - roles.bottom < 8) issues.push('身份选项与登录 ID 间距不足')
       return issues
     }), [])
   }
@@ -189,6 +202,7 @@ test('班级邀请与加入（模拟接口）', async t => {
     await visible('班级邀请')
     await button('注册学生账号').press('Enter')
     await visible('邀请码已保留。注册后，请确认加入班级。')
+    assert.equal(await page.getByRole('radio').count(), 0)
     assert.ok(await page.locator('#login-id').evaluate(el => el === document.activeElement))
     await button('注册并登录').click()
     assert.equal(registrations.length, 0)
@@ -240,7 +254,74 @@ test('班级邀请与加入（模拟接口）', async t => {
     assert.equal(registrations.length, 2)
   })
 
-  await page.setViewportSize({ width: 320, height: 640 })
+  await t.test('普通注册可用键盘选择教师，提交时锁定身份，成功后能创建班级', async () => {
+    role = null
+    member = false
+    const before = registrations.length
+    await page.goto(origin)
+    await button('注册账号').press('Enter')
+    assert.ok(await student.isChecked())
+    assert.ok(await student.evaluate(el => el === document.activeElement))
+    await page.keyboard.press('ArrowRight')
+    assert.ok(await teacher.isChecked())
+    await visible('注册后可创建班级、邀请学生和布置阅读任务。')
+    await checkLayout()
+    await fillRegistration('new-teacher')
+    waitForRegistration = Promise.withResolvers()
+    await page.locator('#confirm-password').press('Enter')
+    await page.locator('.ant-btn-loading').waitFor()
+    assert.ok(await student.isDisabled() && await teacher.isDisabled())
+    assert.ok(await button('返回登录').isDisabled())
+    waitForRegistration.resolve()
+    await visible('还没有班级')
+    assert.deepEqual(registrations.slice(before), [{ log_id: 'new-teacher', password: 'read-test', role: 2 }])
+    assert.equal(await button('加入班级').count(), 0)
+    await button('创建班级').press('Enter')
+    const dialog = page.getByRole('dialog', { name: '创建班级' })
+    await dialog.getByLabel('班级名称').fill('新教师的阅读班')
+    await dialog.getByRole('button', { name: '创建班级' }).click()
+    await visible('已创建「新教师的阅读班」')
+    assert.deepEqual(classRequests, [{ name: '新教师的阅读班', description: null }])
+  })
+
+  await t.test('教师注册后会话角色不符，清空密码并允许重新登录', async () => {
+    role = null
+    const before = registrations.length
+    await page.goto(origin)
+    await button('注册账号').click()
+    await page.getByText('教师', { exact: true }).click()
+    await fillRegistration('wrong-role')
+    await button('注册并登录').click()
+    await visible('教师账号已创建，暂时无法恢复登录状态。请使用新账号登录。')
+    assert.equal(await page.locator('#login-id').inputValue(), 'wrong-role')
+    assert.equal(await page.locator('#login-password').inputValue(), '')
+    assert.equal(await button('加入班级').count(), 0)
+    await page.locator('#login-password').fill('read-test')
+    await page.locator('#login-password').press('Enter')
+    await button('创建班级').waitFor()
+    assert.equal(registrations.length, before + 1)
+  })
+
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 640 })
+    await t.test(`${width}px 教师注册可更正重复 ID，成功进入教师工作台`, async () => {
+      role = null
+      await page.goto(origin)
+      await button('注册账号').click()
+      await page.getByText('教师', { exact: true }).click()
+      await fillRegistration('student01')
+      await button('注册并登录').click()
+      await visible('登录 ID 已被使用，请更换 ID 或使用已有账号登录。')
+      assert.ok(await teacher.isChecked())
+      await checkLayout()
+      await page.locator('#login-id').fill('mobile-teacher')
+      await button('注册并登录').click()
+      await visible('还没有班级')
+      await button('创建班级').waitFor()
+      assert.equal(registrations.at(-1).role, 2)
+      await checkLayout()
+    })
+  }
   await t.test('窄屏重复 ID 和网络失败可恢复，切回登录清空密码并保留邀请', async () => {
     role = null
     await page.goto(link)
@@ -263,18 +344,36 @@ test('班级邀请与加入（模拟接口）', async t => {
     await checkLayout()
   })
 
-  await t.test('窄屏普通注册进入空班级列表，教师角色不可选', async () => {
+  await t.test('窄屏普通注册默认学生，切回登录后重置身份，学生不能创建班级', async () => {
     role = null
     member = false
     await page.goto(origin + '/login')
     await visible('欢迎回来')
-    await button('注册学生账号').click()
+    await button('注册账号').click()
+    await page.getByText('教师', { exact: true }).click()
+    await button('返回登录').click()
+    await button('注册账号').click()
+    assert.ok(await student.isChecked())
     await fillRegistration('new-mobile')
     await checkLayout()
     await button('注册并登录').click()
     await visible('还没有班级')
     assert.equal(registrations.at(-1).role, 1)
     await button('加入班级').waitFor()
+    assert.equal(await button('创建班级').count(), 0)
+  })
+  await t.test('从空白加入班级页注册也仅允许学生，等待手动输入邀请码', async () => {
+    role = null
+    const count = joins.length
+    await page.goto(origin + '/join-class')
+    await button('注册学生账号').click()
+    assert.equal(await page.getByRole('radio').count(), 0)
+    await fillRegistration('manual-join')
+    await button('注册并登录').click()
+    await input.waitFor()
+    assert.equal(await input.inputValue(), '')
+    assert.equal(registrations.at(-1).role, 1)
+    assert.equal(joins.length, count)
   })
   await t.test('窄屏手动输入无效邀请码，可改用链接，重复加入正常返回列表', async () => {
     role = 1
