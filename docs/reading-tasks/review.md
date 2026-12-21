@@ -24,7 +24,7 @@
 
 ## 复习卡片内容
 
-已确认 `POST /v1/study:draw` 返回独立的 `card.content`，由前端通过固定模板组织正反面。服务端取卡时读取目标词及对应释义的词典数据，组装成复习卡片字段。词典查询使用 `DictionaryEntry` 响应结构。
+已确认 `POST /v1/study:draw` 返回独立的 `card.content`，由前端通过固定模板组织正反面。服务端取卡时读取目标词及对应释义的词典数据，组装成复习卡片字段。[查词](api.md#查词与建卡实现)可同时返回原词和原形，复习仅使用所选义项所属的词条。
 
 用户提供的参考中，字段映射把词典内容对应到模板字段。预置模板正面展示 `Word`、`Phonetic`、`Context`，背面再展示 `Source Definition`、`Target Definition`。本项目结合已确认的词性与多例句展示规则，卡片字段按用户要求去掉 Audio。[字段映射](https://github.com/ZadenYip/EnLangMemo/blob/main/client/app/db/services/repetition/dic-note-mapping/dic-nt-mapping-types.ts) · [预置模板](https://github.com/ZadenYip/EnLangMemo/blob/main/client/app/db/services/repetition/note-template/nt-tpl-service-helper.ts#L16)
 

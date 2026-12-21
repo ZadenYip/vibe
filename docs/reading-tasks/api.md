@@ -70,7 +70,7 @@
 | --- | --- | --- |
 | 进入阅读 | `POST /v1/classes/{class_id}/readingTasks/{task_id}:enter` | 已确认 |
 | 阅读心跳 | `POST /v1/classes/{class_id}/readingTasks/{task_id}:heartbeat` | 已确认 |
-| 查词 | `POST /v1/classes/{class_id}/readingTasks/{task_id}:lookupWord` | 已确认，命中返回 `200` 和词条对象，明确未命中返回 `200` 和 JSON `null` |
+| 查词 | `POST /v1/classes/{class_id}/readingTasks/{task_id}:lookupWord` | `200`，原词与原形均命中时在词条对象中附加 `lemmaEntry`，均未命中返回 JSON `null` |
 | [原句问答](#原句问答) | `POST /v1/classes/{class_id}/readingTasks/{task_id}:askSentence` | 返回 `200` 和 `{"answer":"..."}` |
 | 加入学习 | `POST /v1/classes/{class_id}/readingTasks/{task_id}:addToLearning` | 已确认，请求体只传 `defId`，首次和重复加入均返回 `204 No Content` |
 | 教师查看任务统计 | `GET /v1/classes/{class_id}/readingTasks/{task_id}/studentStats?page=1` | 首期交付接口和教师页面 |
@@ -88,7 +88,7 @@
 
 - `windowId` 为必填 UUID 字符串，由页面实例生成并保存在内存中。班级和任务由路径指定，学生身份取登录会话。
 - 「实际进入阅读」与只读详情分开；前端收到进入成功后，再开始正常心跳周期。状态处理、计时、成功响应和错误响应见[阅读计时](timing.md)。
-- 学生点击「查词典」时，请求体只传选中的拼写，例如 `{"word":"running"}`。后端先查该拼写，未命中再查原形。响应体沿用 EnLangMemo 的 `DictionaryEntry | null`。命中时返回 `200` 和词条对象：`word` 为实际命中的拼写（如 `run`），`phoneticSymbol` 为音标，`senses` 按词性分组，组内每条释义带 `defId`。明确未命中时返回 `200` 和 JSON 值 `null`，前端用选中的原词提示未找到。查词不查询学习卡片，响应不包含学生的加入状态。
+- 学生点击「查词典」时，请求体只传选中的拼写，例如 `{"word":"running"}`。响应类型为 `DictionaryLookup | null`。顶层保留实际命中的 `word`、音标 `phoneticSymbol` 和按词性分组的 `senses`，每条释义带 `defId`。原词与不同的原形都命中时再附加完整的原形词条，见[查词与建卡实现](#查词与建卡实现)。响应不包含学生的加入状态。
 - 学生点击某条释义的「加入学习」时，路径指定当前任务，请求体只传该条的 `defId`，例如 `{"defId": 5}`。后端从登录会话取得学生身份，从任务取得来源文章。首次加入时保存来源任务和文章；已有卡片时保留首次来源和计数。首次加入和重复加入均返回 `204 No Content`，响应体为空。前端收到 `204` 后仅将所点释义显示为「已加入」，其他释义保持原样。
 
 ### 任务详情
@@ -124,24 +124,35 @@
 
 两个操作均要求学生登录。服务端按路径检查有效班级、成员身份和已发布任务。以下示例使用虚构词条，路径前缀为 `/v1/classes/{class_id}/readingTasks/{task_id}`。
 
-学生选中正文后点击「查词典」，客户端向 `:lookupWord` 提交 `{"word":"running"}`。沿用 EnLangMemo 的查询顺序，先精确匹配原拼写，未命中时才用 Python 库 `simplemma` 取英文原形，再精确查询一次。原形和原词相同时跳过重复查询。若仅命中 `run`，响应示例如下。
+服务端使用 `simplemma` 取得英文原形，去掉重复拼写，在一次词典查询中精确匹配。原词和原形相同或仅命中一方时，仍返回单个词条，不输出 `lemmaEntry`。均未命中返回 `null`。原词与不同的原形均命中时，原词始终放在顶层，原形放在 `lemmaEntry`。例如提交 `{"word":"ran"}` 后，双命中响应如下。
 
 ```json
 {
-  "word": "run",
-  "phoneticSymbol": {"bre": "rʌn", "ame": "rʌn"},
+  "word": "ran",
+  "phoneticSymbol": {"bre": "ræn", "ame": "ræn"},
   "senses": [
     {
-      "partOfSpeech": "verb",
-      "definitions": [{"defId": 5, "definition": {"src": "move quickly on foot", "target": "跑"}, "examples": []}]
+      "partOfSpeech": "",
+      "definitions": [{"defId": 3, "definition": {"src": "past of run", "target": "run 的过去式"}, "examples": []}]
     }
-  ]
+  ],
+  "lemmaEntry": {
+    "word": "run",
+    "phoneticSymbol": {"bre": "rʌn", "ame": "rʌn"},
+    "senses": [{
+      "partOfSpeech": "verb",
+      "definitions": [
+        {"defId": 4, "definition": {"src": "move quickly on foot", "target": "跑"}, "examples": []},
+        {"defId": 5, "definition": {"src": "manage a business", "target": "经营"}, "examples": []}
+      ]
+    }]
+  }
 }
 ```
 
 查词结果的 `bre` 取英音，`ame` 取美音，缺失文本返回空字符串。例句与释义均使用 `src` 和 `target`。词性、释义和例句按各自 ID 升序排列。每次请求最多计一次，明确未命中返回 JSON `null` 并计一次，词典故障不计数。
 
-学生向 `:addToLearning` 提交 `{"defId":5}`。服务端从词典取得目标词，从任务取得文章。首次插入卡片时同步递增该任务的 `new_sense_count`。重复加入保留首次来源，首次和重复均返回空响应 `204`。客户端只更新当前结果中所点释义的状态，响应丢失时可以重试。
+学生选择上例的「经营」时向 `:addToLearning` 提交 `{"defId":5}`。服务端从词典取得目标词 `run`，从任务取得文章。首次插入卡片时同步递增该任务的 `new_sense_count`。重复加入保留首次来源，首次和重复均返回空响应 `204`。客户端只更新当前结果中所点释义的状态，响应丢失时可以重试。
 
 | HTTP | 处理 |
 | --- | --- |

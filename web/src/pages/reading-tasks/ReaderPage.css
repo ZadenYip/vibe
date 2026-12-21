@@ -59,11 +59,30 @@
   overflow: auto;
   margin: 0;
 }
-.dictionary-popover h3 { font-size: 14px; color: var(--ant-color-text-secondary); margin: 0; }
+.dictionary-popover h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font: 600 20px/1.4 Georgia, serif;
+}
+.dictionary-popover h3 .ant-tag { margin: 0; font-family: var(--ant-font-family); }
+.dictionary-popover header .ant-btn-link { margin-inline-start: auto; }
+.dictionary-pos { color: var(--ant-color-text-secondary); }
+.dictionary-popover .dictionary-entry > * + * { margin-top: 8px; }
+.dictionary-entry + .dictionary-entry {
+  padding-top: 12px;
+  border-top: 1px solid var(--ant-color-border);
+}
+.dictionary-entry:focus-visible {
+  outline: 2px solid var(--ant-color-primary-border);
+  outline-offset: 4px;
+}
 .dictionary-popover button { flex-shrink: 0; }
 .dictionary-popover p { margin: 0; }
 
 .dictionary-body {
+  position: relative;
   overflow: auto;
   overscroll-behavior: contain;
   padding: 16px;

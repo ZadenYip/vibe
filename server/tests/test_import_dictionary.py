@@ -124,7 +124,7 @@ def test_import_to_lookup_keeps_rn_examples_with_their_sense(tmp_path):
                 db.exec_driver_sql(sql.replace("%s", "?"), rows)
 
         importer.process_file(path, SQLiteCursor())
-        entry = group_entry(db.execute(LOOKUP, {"word": "RN"}).all())
+        entry = group_entry(db.execute(LOOKUP, {"spellings": ["RN"]}).all())
     assert entry.word == "RN"
     assert len(entry.senses) == 1
     assert [(d.defId, d.definition.target, [e.src for e in d.examples])

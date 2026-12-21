@@ -209,6 +209,62 @@ async def test_class_sense_count_follows_first_source_across_pages_and_classes(b
     assert (await client.get(first)).json()["myClassNewSenseCount"] == 2
 
 
+async def test_exact_and_lemma_share_one_lookup_and_preserve_sense_across_articles(backend, student):
+    client = backend.client
+    tasks = "/v1/classes/1/readingTasks"
+    async with backend.engine.begin() as db:
+        for sql in (
+            "UPDATE articles SET content='He ran a bakery.' WHERE id=1",
+            "INSERT INTO articles(id,uploaded_by,uploaded_in_class_id,content) VALUES (2,1,1,'They run a cafe.')",
+            """INSERT INTO reading_tasks(id,class_id,article_id,created_by,status,published_by,published_at,title)
+               VALUES (2,1,2,1,'published',1,now(),'Second')""",
+            """INSERT INTO words(word_id,spelling,phonetic_bre,entry_version,created_at,updated_at)
+               VALUES (2,'run','rʌn',1,0,0),(3,'ran','ræn',1,0,0)""",
+            """INSERT INTO word_poses(pose_id,word_id,part_of_speech,created_at,updated_at)
+               VALUES (2,2,'verb',0,0),(3,3,NULL,0,0)""",
+            """INSERT INTO definitions(def_id,word_pos_id,def_src,def_tgt,created_at,updated_at)
+               VALUES (3,2,'move quickly','跑',0,0),(4,2,'manage','经营',0,0),(5,3,'past of run','过去式',0,0)""",
+            """INSERT INTO examples(exp_id,def_id,ex_src,ex_tgt,created_at,updated_at)
+               VALUES (3,4,'I run a shop.','我经营一家商店。',0,0)""",
+        ):
+            await db.execute(text(sql))
+
+    response = await client.post(f"{tasks}/1:lookupWord", json={"word": "ran"})
+    assert response.status_code == 200, response.text
+    entry = response.json()
+    assert entry["word"] == "ran" and entry["phoneticSymbol"]["bre"] == "ræn"
+    assert [d["defId"] for d in entry["senses"][0]["definitions"]] == [5]
+    lemma = entry["lemmaEntry"]
+    assert lemma["word"] == "run" and lemma["phoneticSymbol"]["bre"] == "rʌn"
+    assert lemma["senses"][0]["partOfSpeech"] == "verb"
+    movement, business = lemma["senses"][0]["definitions"]
+    assert movement["examples"] == [] and business["examples"][0]["src"] == "I run a shop."
+    assert (await client.get("/v1/study/overview")).json()["totalCount"] == 0
+    assert (await client.post(ADD, json={"defId": business["defId"]})).status_code == 204
+    card = await current_card(client)
+    assert card["content"]["word"] == "run" and card["content"]["targetDefinition"] == "经营"
+    assert (await client.post("/v1/study:review", json={
+        "cardId": card["cardId"], "rating": 4, "durationMs": 1200,
+    })).status_code == 204
+
+    direct = await client.post(f"{tasks}/2:lookupWord", json={"word": "run"})
+    assert direct.json() == lemma and "lemmaEntry" not in lemma
+    for definition in (business, movement):
+        added = await client.post(f"{tasks}/2:addToLearning", json={"defId": definition["defId"]})
+        assert added.status_code == 204
+    async with backend.engine.connect() as db:
+        cards = await db.execute(text("""
+            SELECT sense_id, source_article_id, source_task_id, repetitions FROM learning_cards
+            WHERE student_id=:student ORDER BY sense_id
+        """), {"student": student})
+        assert cards.all() == [(3, 2, 2, 0), (4, 1, 1, 1)]
+        stats = await db.execute(text("""
+            SELECT task_id, lookup_count, new_sense_count FROM reading_stats
+            WHERE student_id=:student ORDER BY task_id
+        """), {"student": student})
+        assert stats.all() == [(1, 1, 1), (2, 1, 1)]
+
+
 async def test_lookup_to_review_preserves_selected_sense(backend, student):
     client = backend.client
     base = "/v1/classes/1/readingTasks"

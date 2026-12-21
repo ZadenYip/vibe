@@ -1,7 +1,7 @@
-import { Button, Popover, Spin } from 'antd'
-import { CommentOutlined, SearchOutlined } from '@ant-design/icons'
+import { Button, Popover, Spin, Tag } from 'antd'
+import { ArrowDownOutlined, CommentOutlined, SearchOutlined } from '@ant-design/icons'
 import { useEffect, useEffectEvent, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
-import { api, ApiError, type DictionaryEntry, type SentenceContext } from '../../services/api'
+import { api, ApiError, type DictionaryLookup, type SentenceContext } from '../../services/api'
 import { Notice } from '../../components/common/ui'
 import SentenceQuestion from './SentenceQuestion'
 
@@ -59,12 +59,13 @@ export default function DictionaryText({ classId, taskId, title, content, requir
   const text = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const popup = useRef<HTMLDivElement>(null)
+  const lemmaSection = useRef<HTMLElement>(null)
   const cursor = useRef(-1)
   const version = useRef(0)
   const [selection, setSelection] = useState<SelectionAnchor>()
   const [open, setOpen] = useState(false)
   const [question, setQuestion] = useState<SentenceContext>()
-  const [entry, setEntry] = useState<DictionaryEntry | null>()
+  const [entry, setEntry] = useState<DictionaryLookup | null>()
   const [message, setMessage] = useState('')
   const [states, setStates] = useState<Record<number, 'pending' | 'added'>>({})
   const word = selection?.value ?? ''
@@ -213,10 +214,20 @@ export default function DictionaryText({ classId, taskId, title, content, requir
     }
   }
 
+  function showLemma() {
+    const section = lemmaSection.current
+    if (!section) return
+    section.focus({ preventScroll: true })
+    section.parentElement?.scrollTo({ top: section.offsetTop - 12 })
+  }
+
+  const entries = entry?.lemmaEntry ? [entry, entry.lemmaEntry] : entry ? [entry] : []
   const dictionaryContent = open && selection && <div ref={popup} className="dictionary-popover" role="dialog" tabIndex={-1}
     aria-labelledby="dictionary-title" style={{ maxHeight: selection.available }}>
     <header>
       <h2 id="dictionary-title">{word}{entry && entry.word !== word && <> → {entry.word}</>}</h2>
+      {entry?.lemmaEntry && <Button type="link" size="small" icon={<ArrowDownOutlined aria-hidden />}
+        onClick={showLemma}>查看原形</Button>}
       <Button type="text" onClick={closeDictionary}>关闭</Button>
     </header>
     <div className="dictionary-body" aria-live="polite">
@@ -227,28 +238,37 @@ export default function DictionaryText({ classId, taskId, title, content, requir
         ? <Button onClick={lookup}>重试</Button>
         : <div className="dictionary-loading"><Spin />正在查询…</div>)}
       {entry === null && <p>词典中未找到 {word}。</p>}
-      {entry?.phoneticSymbol.bre && <p>英 {entry.phoneticSymbol.bre}</p>}
-      {entry?.phoneticSymbol.ame && <p>美 {entry.phoneticSymbol.ame}</p>}
-      {entry?.senses.length === 0 && <p>暂无释义</p>}
-      {entry?.senses.map((group, index) => <section key={group.definitions[0]?.defId ?? `empty-${index}`}>
-        {group.partOfSpeech && <h3>{group.partOfSpeech}</h3>}
-        {group.definitions.map(({ defId, definition, examples }) => (
-          <div className="dictionary-row" key={defId}>
-            <div>
-              {definition.src && <p>{definition.src}</p>}
-              {definition.target && <p>{definition.target}</p>}
-              {!definition.src && !definition.target && <p>暂无释义</p>}
-              {examples.length > 0 && <details>
-                <summary>例句（{examples.length}）</summary>
-                {examples.map(({ src, target }, i) => <p key={i}>{src} {target}</p>)}
-              </details>}
-            </div>
-            <Button disabled={!!states[defId]} onClick={() => add(defId)}>
-              {states[defId] === 'added' ? '已加入' : states[defId] ? '加入中…' : '加入学习'}
-            </Button>
-          </div>
-        ))}
-      </section>)}
+      {entries.map((item, i) => {
+        const label = i === 0 ? '原词' : '原形'
+        return <section key={item.word} className="dictionary-entry"
+          ref={i === 1 ? lemmaSection : undefined} tabIndex={i === 1 ? -1 : undefined}
+          aria-label={entries.length > 1 ? `${label} ${item.word}` : undefined}>
+          {entries.length > 1 && <h3><Tag color={i === 1 ? 'blue' : undefined}>{label}</Tag>
+            <span lang="en">{item.word}</span></h3>}
+          {item.phoneticSymbol.bre && <p>英 {item.phoneticSymbol.bre}</p>}
+          {item.phoneticSymbol.ame && <p>美 {item.phoneticSymbol.ame}</p>}
+          {item.senses.length === 0 && <p>暂无释义</p>}
+          {item.senses.map((group, index) => <div key={group.definitions[0]?.defId ?? `empty-${index}`}>
+            {group.partOfSpeech && <strong className="dictionary-pos">{group.partOfSpeech}</strong>}
+            {group.definitions.map(({ defId, definition, examples }) => (
+              <div className="dictionary-row" key={defId}>
+                <div>
+                  {definition.src && <p>{definition.src}</p>}
+                  {definition.target && <p>{definition.target}</p>}
+                  {!definition.src && !definition.target && <p>暂无释义</p>}
+                  {examples.length > 0 && <details>
+                    <summary>例句（{examples.length}）</summary>
+                    {examples.map(({ src, target }, i) => <p key={i}>{src} {target}</p>)}
+                  </details>}
+                </div>
+                <Button disabled={!!states[defId]} onClick={() => add(defId)}>
+                  {states[defId] === 'added' ? '已加入' : states[defId] ? '加入中…' : '加入学习'}
+                </Button>
+              </div>
+            ))}
+          </div>)}
+        </section>
+      })}
     </div>
   </div>
 

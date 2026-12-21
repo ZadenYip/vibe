@@ -11,7 +11,8 @@ from v1.reading_tasks.learning import (
 
 
 @pytest.mark.parametrize("word,base", [
-    ("running", "run"), ("happier", "happy"), ("children", "child"), ("run", "run"), ("qwref", "qwref"),
+    ("ran", "run"), ("running", "run"), ("happier", "happy"), ("children", "child"),
+    ("run", "run"), ("qwref", "qwref"),
 ])
 def test_enlangmemo_lemma(word, base):
     assert lemmatize(word) == base
@@ -32,28 +33,27 @@ def test_group_by_pose_id_even_when_labels_match():
 
 
 @pytest.mark.anyio
-async def test_exact_hit_skips_lemmatization(monkeypatch):
-    monkeypatch.setattr("v1.reading_tasks.learning.lemmatize", lambda _: pytest.fail("unexpected fallback"))
+@pytest.mark.parametrize("word,spellings,hits,primary,secondary", [
+    ("running", ["running", "run"], ["run", "running"], "running", "run"),
+    ("running", ["running", "run"], ["running"], "running", None),
+    ("running", ["running", "run"], ["run"], "run", None),
+    ("run", ["run"], ["run"], "run", None),
+    ("running", ["running", "run"], [], None, None),
+])
+async def test_lookup_groups_hits_and_counts_once(word, spellings, hits, primary, secondary):
     session = AsyncMock()
     session.execute.return_value = Mock()
     session.execute.return_value.all.return_value = [SimpleNamespace(
-        spelling="running", pose_id=None, phonetic_bre=None, phonetic_ame=None,
-    )]
-    entry = await lookup_word(1, 2, Lookup(word="running"), SimpleNamespace(user_id=3), AsyncMock(), session)
-    assert entry.word == "running"
+        spelling=hit, pose_id=None, phonetic_bre=None, phonetic_ame=None,
+    ) for hit in hits]
+    entry = await lookup_word(1, 2, Lookup(word=word), SimpleNamespace(user_id=3), AsyncMock(), session)
+    if primary is None:
+        assert entry is None
+    else:
+        assert entry.word == primary
+        assert (entry.lemmaEntry.word if entry.lemmaEntry else None) == secondary
     assert session.execute.await_count == 2
-
-
-@pytest.mark.anyio
-async def test_miss_counts_once_including_fallback():
-    session = AsyncMock()
-    session.execute.return_value = Mock()
-    session.execute.return_value.all.return_value = []
-    assert await lookup_word(1, 2, Lookup(word="running"), SimpleNamespace(user_id=3),
-                             AsyncMock(), session) is None
-    assert session.execute.await_count == 3
-    assert session.execute.await_args_list[0].args == (LOOKUP, {"word": "running"})
-    assert session.execute.await_args_list[1].args == (LOOKUP, {"word": "run"})
+    assert session.execute.await_args_list[0].args == (LOOKUP, {"spellings": spellings})
     session.execute.assert_awaited_with(COUNT_LOOKUP, {"student": 3, "task": 2})
     session.commit.assert_awaited_once()
 

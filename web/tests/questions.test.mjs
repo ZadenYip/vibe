@@ -7,7 +7,24 @@ const origin = 'https://reading.test'
 const task = '/v1/classes/1/readingTasks/2'
 const first = '🌳 I left the bank at five. '
 const sentence = 'Then I sat on the bank of the river.'
-const content = first + sentence
+const bakery = 'He ran a bakery with his brother.'
+const bakeryAnswer = '这里的 ran 是 run 的过去式，表示经营。'
+const content = first + sentence + ' ' + bakery + ' They are running a cafe.'
+const run = {
+  word: 'run', phoneticSymbol: { bre: '/rʌn/' },
+  senses: [{ partOfSpeech: 'verb', definitions: [
+    { defId: 10, definition: { src: 'move quickly on foot', target: '跑，奔跑' }, examples: [] },
+    { defId: 11, definition: { src: 'manage a business', target: '经营，管理' },
+      examples: [{ src: 'I run a shop.', target: '我经营一家商店。' }] },
+  ] }],
+}
+const ran = {
+  word: 'ran', phoneticSymbol: { bre: '/ræn/' },
+  senses: [{ partOfSpeech: '', definitions: [
+    { defId: 12, definition: { src: 'past of run', target: 'run 的过去式' }, examples: [] },
+  ] }],
+  lemmaEntry: run,
+}
 const answer = '这里的 bank 是河岸。<b>river</b> 提供了线索。'
 
 test('阅读原句问答（模拟接口）', async t => {
@@ -20,7 +37,7 @@ test('阅读原句问答（模拟接口）', async t => {
   const modal = page.getByRole('dialog', { name: '原句问答' })
   const input = page.getByLabel('你的问题')
   const questions = [], lookups = [], cards = [], errors = []
-  let failure, pending
+  let failure, pending, lookup
   page.on('pageerror', cause => errors.push(cause.message))
   await page.route('**/*', async route => {
     const req = route.request()
@@ -39,6 +56,7 @@ test('阅读原句问答（模拟接口）', async t => {
     if (pathname === task + ':enter' || pathname === task + ':heartbeat') return route.fulfill({ status: 204 })
     if (pathname === task + ':lookupWord') {
       lookups.push(req.postDataJSON())
+      if (lookup) return lookup(route)
       return route.fulfill({ json: { word: 'bank', phoneticSymbol: {}, senses: [
         { partOfSpeech: 'n.', definitions: [{ defId: 9, definition: { target: '河岸' }, examples: [] }] },
       ] } })
@@ -48,10 +66,11 @@ test('阅读原句问答（模拟接口）', async t => {
       return route.fulfill({ status: 204 })
     }
     if (pathname === task + ':askSentence') {
-      questions.push(req.postDataJSON())
+      const question = req.postDataJSON()
+      questions.push(question)
       if (failure) return route.fulfill({ status: failure.status, json: { detail: failure } })
       if (pending) await pending.promise
-      return route.fulfill({ json: { answer } })
+      return route.fulfill({ json: { answer: question.selection === 'ran' ? bakeryAnswer : answer } })
     }
     const file = req.isNavigationRequest() ? '/index.html' : pathname
     if (!/^\/(index\.html|favicon\.svg|assets\/[\w.-]+)$/.test(file)) return route.abort()
@@ -71,11 +90,22 @@ test('阅读原句问答（模拟接口）', async t => {
       const issues = []
       if (document.documentElement.scrollWidth > innerWidth) issues.push('页面溢出')
       for (const el of document.querySelectorAll('.reader *, [role=dialog] *')) {
-        if (!el.clientWidth || ![...el.childNodes].some(n => n.nodeType === 3 && n.data.trim())) continue
+        if (!el.getClientRects().length || ![...el.childNodes].some(n => n.nodeType === 3 && n.data.trim())) continue
         const box = el.getBoundingClientRect()
         if (box.left < 0 || box.right > innerWidth || parseFloat(getComputedStyle(el).fontSize) < 12) {
           issues.push(el.textContent)
         }
+      }
+      const panel = document.querySelector('.dictionary-popover')
+      if (panel) {
+        const box = panel.getBoundingClientRect()
+        if (box.left < 12 || box.right > innerWidth - 12 || box.top < 8 || box.bottom > innerHeight - 8)
+          issues.push('浮窗贴边')
+        const body = panel.querySelector('.dictionary-body')
+        if (body.scrollWidth > body.clientWidth) issues.push('浮窗横向溢出')
+        const groups = panel.querySelectorAll('.dictionary-entry')
+        if (groups.length === 2 && groups[1].getBoundingClientRect().top < groups[0].getBoundingClientRect().bottom + 4)
+          issues.push('词条间距')
       }
       return issues
     }), [])
@@ -154,6 +184,94 @@ test('阅读原句问答（模拟接口）', async t => {
     assert.equal(await modal.locator('.sentence-answer').count(), 0)
     await button('关闭问答').click()
   })
+
+  const dictionary = page.locator('.dictionary-popover')
+  const original = page.getByRole('region', { name: '原词 ran' })
+  const lemma = page.getByRole('region', { name: '原形 run' })
+  async function checkGroups() {
+    await lemma.getByText('经营，管理').waitFor()
+    await original.getByText('run 的过去式').waitFor()
+    assert.equal(await original.locator('.dictionary-row').count(), 1)
+    assert.equal(await lemma.locator('.dictionary-row').count(), 2)
+    assert.equal(await dictionary.locator('mark').textContent(), 'ran')
+    assert.equal(await dictionary.locator('blockquote').textContent(), bakery)
+    await layout()
+    await button('查看原形').press('Enter')
+    assert.ok(await lemma.evaluate(el => {
+      const body = el.parentElement.getBoundingClientRect()
+      const title = el.querySelector('h3').getBoundingClientRect()
+      return el === document.activeElement && title.top >= body.top && title.bottom <= body.bottom
+    }))
+    await lemma.locator('summary').press('Enter')
+    await lemma.getByText(/I run a shop/).waitFor()
+    await layout()
+  }
+
+  await t.test('双命中按拼写分组，原句问答保留 ran，按选中的 run 义项建卡', async () => {
+    const before = lookups.length
+    const wait = Promise.withResolvers()
+    lookup = async route => {
+      await wait.promise
+      return route.fulfill({ json: ran })
+    }
+    await select('ran')
+    await button('查词典').waitFor()
+    await text.press('Enter')
+    await dictionary.getByText('正在查询…').waitFor()
+    await layout()
+    wait.resolve()
+    await checkGroups()
+    await button('原句问答').click()
+    await modal.getByText(bakery, { exact: true }).waitFor()
+    await input.fill('ran 在这里是什么意思？')
+    await button('发送问题').click()
+    await modal.getByText(bakeryAnswer, { exact: false }).waitFor()
+    assert.equal(questions.at(-1).selection, 'ran')
+    await button('关闭问答').click()
+    const business = lemma.locator('.dictionary-row').filter({ hasText: '经营，管理' })
+    await business.getByRole('button', { name: '加入学习' }).press('Enter')
+    await business.getByText('已加入').waitFor()
+    assert.equal(await dictionary.getByRole('button', { name: '加入学习' }).count(), 2)
+    assert.deepEqual(cards.at(-1), { defId: 11 })
+    assert.deepEqual(lookups.slice(before), [{ word: 'ran' }])
+    await page.keyboard.press('Escape')
+    await dictionary.waitFor({ state: 'hidden' })
+  })
+
+  await t.test('未命中和失败可恢复，只命中原形时保留原词标题', async () => {
+    lookup = route => route.fulfill({ contentType: 'application/json', body: 'null' })
+    await select('bakery')
+    await button('查词典').click()
+    await dictionary.getByText('词典中未找到 bakery。').waitFor()
+    await layout()
+    await button('关闭').click()
+    lookup = route => route.abort()
+    await select('running')
+    await button('查词典').click()
+    await dictionary.getByText('暂时无法查询 running，请重试。').waitFor()
+    await layout()
+    lookup = route => route.fulfill({ json: run })
+    await button('重试').press('Enter')
+    await dictionary.getByText('running → run').waitFor()
+    assert.equal(await dictionary.locator('.dictionary-entry').count(), 1)
+    assert.equal(await button('查看原形').count(), 0)
+    await button('关闭').click()
+  })
+
+  for (const width of [390, 320]) {
+    await t.test(`${width}px 双词条可跳转、展开例句并单独加入原词`, async () => {
+      await page.setViewportSize({ width, height: 640 })
+      lookup = route => route.fulfill({ json: ran })
+      await select('ran')
+      await button('查词典').click()
+      await checkGroups()
+      await original.getByRole('button', { name: '加入学习' }).click()
+      await original.getByText('已加入').waitFor()
+      assert.deepEqual(cards.at(-1), { defId: 12 })
+      assert.equal(await lemma.getByRole('button', { name: '加入学习' }).count(), 2)
+      await button('关闭').click()
+    })
+  }
 
   await t.test('窄屏显示限流和原文变动提示，手动重试后可阅读回答', async () => {
     await page.setViewportSize({ width: 320, height: 640 })

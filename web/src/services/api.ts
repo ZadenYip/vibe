@@ -9,6 +9,7 @@ export type DictionaryEntry = {
   }[]
 }
 
+export type DictionaryLookup = DictionaryEntry & { lemmaEntry?: DictionaryEntry }
 type BilingualText = { src: string; target: string }
 export type GeneratedExample = { sentence: string; translation: string; targetForm: string }
 export type StudyCard = {
@@ -141,7 +142,7 @@ export const api = {
   askSentence: (classId: number, taskId: number, body: SentenceContext & { question: string }, signal: AbortSignal) =>
     request<{ answer: string }>(`/classes/${classId}/readingTasks/${taskId}:askSentence`, 'POST', body, 30_000, signal),
   lookupWord: (classId: number, taskId: number, word: string) =>
-    request<DictionaryEntry | null>(`/classes/${classId}/readingTasks/${taskId}:lookupWord`, 'POST', { word }, 15_000),
+    request<DictionaryLookup | null>(`/classes/${classId}/readingTasks/${taskId}:lookupWord`, 'POST', { word }, 15_000),
   addToLearning: (classId: number, taskId: number, defId: number) =>
     request<void>(`/classes/${classId}/readingTasks/${taskId}:addToLearning`, 'POST', { defId }, 15_000),
   taskPreview: (classId: number, taskId: number) =>
