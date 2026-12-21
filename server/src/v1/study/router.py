@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Path, Response
@@ -49,6 +49,73 @@ async def overview(user: StudentUser, session: PGSessionDep) -> Overview:
     ).select_from(cards).where(cards.c.student_id == user.user_id)
     result = await session.execute(query)
     return Overview.model_validate(result.mappings().one())
+
+
+class StudyDay(BaseModel):
+    date: date
+    newSenseCount: int = 0
+    reviewCount: int = 0
+    durationMs: int = 0
+
+
+class StudyStatistics(BaseModel):
+    recentDays: list[StudyDay]
+    studyDays: int
+    reviewCount: int
+    durationMs: int
+    ratingCounts: tuple[int, int, int, int]
+
+
+# A card contributes one creation event, regardless of how many ratings it has.
+# The grand total (day IS NULL) includes activity before the seven-day window.
+STATISTICS = text("""
+    WITH owned AS (
+        SELECT id, created_at FROM learning_cards WHERE student_id = :student
+    ), events AS (
+        SELECT created_at AS happened_at, NULL AS rating, 0 AS duration_ms FROM owned
+        UNION ALL
+        SELECT r.review_time, r.rating, r.duration_ms
+        FROM review_logs r JOIN owned c ON c.id = r.card_id
+    ), activity AS (
+        SELECT CAST(happened_at AT TIME ZONE CAST(:offset AS interval) AS date) AS day,
+               rating, duration_ms
+        FROM events WHERE happened_at < :midnight
+    )
+    SELECT day, count(DISTINCT day) AS study_days,
+           count(*) FILTER (WHERE rating IS NULL) AS new_senses,
+           count(rating) AS reviews, coalesce(sum(duration_ms), 0) AS duration,
+           count(*) FILTER (WHERE rating = 1) AS again,
+           count(*) FILTER (WHERE rating = 2) AS hard,
+           count(*) FILTER (WHERE rating = 3) AS good,
+           count(*) FILTER (WHERE rating = 4) AS easy
+    FROM activity
+    GROUP BY GROUPING SETS ((day), ())
+    HAVING GROUPING(day) = 1 OR day >= :start
+    ORDER BY day NULLS LAST
+""")
+
+
+@router.get("/study/statistics")
+async def statistics(user: StudentUser, session: PGSessionDep, response: Response) -> StudyStatistics:
+    now = datetime.now(EAST_EIGHT)
+    start = now.date() - timedelta(days=6)
+    rows = (await session.exec(STATISTICS, params={
+        "student": user.user_id, "offset": now.utcoffset(),
+        "start": start, "midnight": next_midnight(now),
+    })).all()
+    total = rows[-1]
+    week = (start + timedelta(days=i) for i in range(7))
+    days = {day: StudyDay(date=day) for day in week}
+    for row in rows[:-1]:
+        days[row.day] = StudyDay(
+            date=row.day, newSenseCount=row.new_senses, reviewCount=row.reviews, durationMs=row.duration,
+        )
+    response.headers["Cache-Control"] = "no-store"
+    return StudyStatistics(
+        recentDays=list(days.values()),
+        studyDays=total.study_days, reviewCount=total.reviews, durationMs=total.duration,
+        ratingCounts=(total.again, total.hard, total.good, total.easy),
+    )
 
 
 class ReviewEntry(BaseModel):

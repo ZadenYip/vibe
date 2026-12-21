@@ -5,6 +5,19 @@ import { chromium } from 'playwright-core'
 
 const origin = 'https://study.test'
 const overview = { totalCount: 1, dueCount: 0, newCount: 0, earlyCount: 1 }
+const emptyStats = {
+  recentDays: Array.from({ length: 7 }, (_, i) => ({
+    date: `2026-12-${15 + i}`, newSenseCount: 0, reviewCount: 0, durationMs: 0,
+  })),
+  studyDays: 0, reviewCount: 0, durationMs: 0, ratingCounts: [0, 0, 0, 0],
+}
+const fullStats = {
+  recentDays: emptyStats.recentDays.map((day, i) => ({
+    ...day, newSenseCount: [2, 1, 0, 0, 3, 0, 1][i],
+    reviewCount: [1, 2, 0, 3, 1, 0, 4][i], durationMs: [900, 3000, 0, 4000, 1000, 0, 61500][i],
+  })),
+  studyDays: 9, reviewCount: 24, durationMs: 3750000, ratingCounts: [2, 4, 12, 6],
+}
 const generatedExamples = [
   { sentence: 'We ate lunch on the river bank.', targetForm: 'bank', translation: '我们在河岸上吃午饭。' },
   { sentence: 'The banks of this river are green.', targetForm: 'banks', translation: '这条河的两岸是绿色的。' },
@@ -26,10 +39,17 @@ async function checkLayout(page) {
     const errors = []
     if (document.documentElement.scrollWidth > innerWidth) errors.push('horizontal overflow')
     for (const el of document.querySelectorAll('main *, [role=dialog] *')) {
-      if (!el.clientWidth || ![...el.childNodes].some(n => n.nodeType === 3 && n.data.trim())) continue
+      if (!el.getClientRects().length || ![...el.childNodes].some(n => n.nodeType === 3 && n.data.trim())) continue
       if (parseFloat(getComputedStyle(el).fontSize) < 12) errors.push(el.textContent)
       const rect = el.getBoundingClientRect()
       if (rect.left < 0 || rect.right > innerWidth) errors.push(el.textContent)
+    }
+    const panels = [...main.querySelectorAll('.study-statistics > *')].map(el => el.getBoundingClientRect())
+    for (const [i, a] of panels.entries()) {
+      if (a.left < 16 || a.right > innerWidth - 16) errors.push('panel gutter')
+      for (const b of panels.slice(i + 1)) {
+        if (b.left < a.right + 4 && b.top < a.bottom + 4) errors.push('panel spacing')
+      }
     }
     const buttons = [...main.querySelectorAll('footer button')].map(el => el.getBoundingClientRect())
     for (const [i, a] of buttons.entries()) {
@@ -51,6 +71,7 @@ test('学习概览与连续取卡（仅使用本地构建和模拟接口）', as
   const visible = text => page.getByText(text, { exact: true }).waitFor()
   const draws = [], reviews = [], errors = []
   let counts = overview
+  let statistics
   let draw = route => route.fulfill({ json: { card } })
   let review
   let generate
@@ -63,6 +84,7 @@ test('学习概览与连续取卡（仅使用本地构建和模拟接口）', as
     const path = url.pathname
     if (path === '/v1/auth/me') return route.fulfill({ json: { id: 1, role: 1 } })
     if (path === '/v1/study/overview') return route.fulfill({ json: counts })
+    if (path === '/v1/study/statistics') return statistics(route)
     if (path.endsWith('/reviewHistory')) return history(route, path)
     if (path === '/v1/study:generateExamples') return generate(route)
     if (path === '/v1/study:draw') {
@@ -81,6 +103,7 @@ test('学习概览与连续取卡（仅使用本地构建和模拟接口）', as
   async function scenario(name, path, run) {
     await t.test(name, async () => {
       counts = overview
+      statistics = route => route.fulfill({ json: fullStats })
       draws.length = reviews.length = 0
       draw = route => route.fulfill({ json: { card } })
       review = route => route.fulfill({ status: 204 })
@@ -89,6 +112,73 @@ test('学习概览与连续取卡（仅使用本地构建和模拟接口）', as
       for (const request of draws) assert.deepEqual(request, { mode: 'normal' })
     })
   }
+
+  async function checkStatistics() {
+    await visible('12 次 · 50%')
+    const stats = page.getByRole('region', { name: '个人学习统计' })
+    assert.deepEqual(await stats.locator('.ant-statistic-content').allTextContents(),
+      ['1', '4', '1分2秒', '9', '24', '1小时2分'])
+    assert.deepEqual(await stats.locator('time').allTextContents(),
+      ['12/15', '12/16', '12/17', '12/18', '12/19', '12/20', '12/21'])
+    assert.deepEqual(await stats.locator('tbody tr').last().locator('td').allTextContents(), ['12/21', '1', '4'])
+    assert.deepEqual(await stats.locator('.study-ratings .section-title-row').allTextContents(),
+      ['忘记了2 次 · 8.3%', '困难4 次 · 16.7%', '记住了12 次 · 50%', '很轻松6 次 · 25%'])
+    await checkLayout(page)
+  }
+
+  await scenario('统计独立加载、失败可重试，刷新展示最近七天与全部评分', '/study', async () => {
+    await checkStatistics()
+    const waiting = Promise.withResolvers()
+    statistics = async route => {
+      await waiting.promise
+      return route.fulfill({ status: 503, json: {} })
+    }
+    await button('刷新').press('Enter')
+    await visible('正在读取学习统计')
+    assert.ok(await button('开始学习').isEnabled())
+    await checkLayout(page)
+    waiting.resolve()
+    await visible('暂时无法读取学习统计。')
+    assert.ok(await button('开始学习').isEnabled())
+    await checkLayout(page)
+    statistics = route => route.fulfill({ json: {
+      ...emptyStats, studyDays: 1,
+      recentDays: emptyStats.recentDays.map((day, i) => i === 6 ? { ...day, newSenseCount: 1 } : day),
+    } })
+    await button('重试').press('Enter')
+    await visible('还没有评分记录。')
+    assert.deepEqual(await page.locator('.study-statistics .ant-statistic-content').allTextContents(),
+      ['1', '0', '0秒', '1', '0', '0秒'])
+    assert.equal(await page.locator('main').getByText(/NaN|Infinity/).count(), 0)
+    assert.equal(draws.length, 0)
+    statistics = route => route.fulfill({ json: fullStats })
+    await button('刷新').press('Enter')
+    await visible('12 次 · 50%')
+  })
+
+  await scenario('评分后手动结束和空队列返回都会重新读取统计', '/study', async () => {
+    await visible('累计 24 次')
+    for (const manual of [true, false]) {
+      await button('开始学习').press('Enter')
+      await button('查看答案').press('Enter')
+      statistics = route => route.fulfill({ json: {
+        ...fullStats, reviewCount: 24 + reviews.length, ratingCounts: [2, 4, 12 + reviews.length, 6],
+        recentDays: fullStats.recentDays.map((day, i) => i === 6
+          ? { ...day, reviewCount: 4 + reviews.length } : day),
+      } })
+      if (!manual) {
+        draw = route => route.fulfill({ json: { card: null } })
+        counts = { ...overview, earlyCount: 0 }
+      }
+      await button('记住了').press('Enter')
+      if (manual) {
+        await button('查看答案').waitFor()
+        await button('结束学习').press('Enter')
+      }
+      await visible(manual ? '累计 25 次' : '累计 26 次')
+      assert.equal(await page.locator('tbody tr').last().locator('td').last().textContent(), manual ? '5' : '6')
+    }
+  })
 
   await scenario('仅剩今日学习卡时可开始，刷新重取正面并重置展开状态', '/study', async () => {
     await visible('当前待学习 1 张')
@@ -273,7 +363,20 @@ test('学习概览与连续取卡（仅使用本地构建和模拟接口）', as
     assert.equal(reviews.length, 1)
   })
 
-  await page.setViewportSize({ width: 320, height: 640 })
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 640 })
+    await scenario(`${width}px 下统计无溢出、卡片有间距`, '/study', checkStatistics)
+  }
+  await scenario('窄屏统计失败仍能直接开始学习', '/study', async () => {
+    await visible('累计 24 次')
+    statistics = route => route.abort()
+    await button('刷新').press('Enter')
+    await visible('暂时无法读取学习统计。')
+    await checkLayout(page)
+    await button('开始学习').press('Enter')
+    await visible('bank')
+    assert.equal(draws.length, 1)
+  })
   await scenario('窄屏查看五条记录，关闭弹窗仍可继续评分', '/study/review', async () => {
     history = route => route.fulfill({ json: progress })
     await button('查看答案').click()
@@ -314,9 +417,11 @@ test('学习概览与连续取卡（仅使用本地构建和模拟接口）', as
   })
   await scenario('窄屏空概览、无例句与手动结束', '/study', async () => {
     await visible('当前待学习 1 张')
-    counts = { ...counts, totalCount: 0 }
+    counts = { ...counts, totalCount: 0, earlyCount: 0 }
+    statistics = route => route.fulfill({ json: emptyStats })
     await button('刷新').click()
     await visible('还没有学习卡片')
+    await visible('还没有评分记录。')
     await checkLayout(page)
     counts = { ...overview, newCount: 1, earlyCount: 0 }
     draw = route => route.fulfill({ json: { card: { ...card, content: {

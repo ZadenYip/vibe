@@ -4,11 +4,11 @@ import { Link, useNavigate } from 'react-router-dom'
 import { api, ApiError, errorMessage, type StudyOverview } from '../../services/api'
 import { ErrorPanel, LoadingInline } from '../../components/common/ui'
 import { useAuth } from '../auth/AuthContext'
+import StudyStats from './StudyStats'
 import './study.css'
 
 export default function StudyPage() {
   const { setUser } = useAuth()
-  const navigate = useNavigate()
   const [revision, setRevision] = useState(0)
   const [counts, setCounts] = useState<StudyOverview>()
   const [error, setError] = useState('')
@@ -43,22 +43,25 @@ export default function StudyPage() {
         <h2>还没有学习卡片</h2>
         <p>在阅读任务中选中单词，查词后点击释义旁的「加入学习」。</p>
         <Link className="action-link" to="/">我的班级</Link>
-      </section> : <>
-        <Summary counts={counts} pending={pending} />
-        {pending > 0 && <Button type="primary" onClick={() => navigate('/study/review', { replace: true })}>开始学习</Button>}
-      </>}
+      </section> : <Summary counts={counts} pending={pending} />}
+    <StudyStats key={revision} />
   </div>
 }
 
 function Summary({ counts, pending }: { counts: StudyOverview; pending: number }) {
+  const navigate = useNavigate()
   return <section aria-live="polite">
-    <p>共 {counts.totalCount} 张学习卡片</p>
-    <h2>{pending ? `当前待学习 ${pending} 张` : '当前没有待学习的卡片'}</h2>
+    <div className="section-title-row">
+      <div>
+        <h2>{pending ? `当前待学习 ${pending} 张` : '当前没有待学习的卡片'}</h2>
+        <p>共 {counts.totalCount} 张学习卡片</p>
+      </div>
+      {pending > 0 && <Button type="primary" onClick={() => navigate('/study/review', { replace: true })}>开始学习</Button>}
+    </div>
     <div className="study-metrics">
       <Card><Statistic title="已到期" value={counts.dueCount} /></Card>
       <Card><Statistic title="新卡" value={counts.newCount} /></Card>
       <Card><Statistic title="今日可继续学习" value={counts.earlyCount} /></Card>
     </div>
-    <p>每日按北京时间零点划分。</p>
   </section>
 }

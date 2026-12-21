@@ -194,6 +194,7 @@
 | 操作 | 方法与路径 | 请求体 | 成功响应 |
 | --- | --- | --- | --- |
 | 查询个人学习概览 | `GET /v1/study/overview` | 无 | `200`，返回 `totalCount`、`dueCount`、`newCount`、`earlyCount` |
+| 查询个人学习统计 | `GET /v1/study/statistics` | 无 | `200`，返回[最近七天和历史汇总](#个人学习统计) |
 | 取下一张卡 | `POST /v1/study:draw` | `mode`，值为 `normal` 或 `early` | `200`，返回 `card`；无可取卡时 `card` 为 `null` |
 | 查看当前义项的复习记录 | `GET /v1/study/cards/{card_id}/reviewHistory` | 无 | `200`，返回学习阶段、累计评分次数、当前到期时间和最近五次评分 |
 | 生成简单例句 | `POST /v1/study:generateExamples` | `cardId`、可选的 `regenerate` | `200`，返回 `generatedExamples`，不改变评分或队列 |
@@ -253,6 +254,22 @@
 | `card.content.canGenerate` | 服务端模型已配置且有释义文本时为 `true`。已保存的例句在停用模型后仍可读取 |
 
 可空的音标、词性、释义和例句译文字段固定出现，缺失时返回 `null`。零条例句时返回 `contexts: []`。查词与加入学习使用数字 `defId`，复习卡片的数字 `senseId` 指向同一释义。无可取卡时返回 `{"card":null}`。
+
+### 个人学习统计
+
+`GET /v1/study/statistics` 只读，使用登录学生身份，无需指定学生或班级。未登录返回 `401`，非学生返回 `403`。响应使用 `Cache-Control: no-store`。
+
+| 字段 | 口径 |
+| --- | --- |
+| `recentDays` | 固定七项，按北京时间日期升序排列，最后一项为今天。无活动的日期也返回，数值补零 |
+| `recentDays[].date` | `YYYY-MM-DD`，从当日零点（含）到次日零点（不含） |
+| `recentDays[].newSenseCount` | 当日首次加入学习的义项数，按本人卡片的 `created_at` 计数 |
+| `recentDays[].reviewCount`、`recentDays[].durationMs` | 当日成功评分的次数与耗时毫秒和，按 `review_time` 归日 |
+| `studyDays` | 历史上首次建卡或成功评分的自然日去重计数 |
+| `reviewCount`、`durationMs` | 历史成功评分的总次数与耗时毫秒和 |
+| `ratingCounts` | 四个整数，按评分 1 至 4 顺序对应忘记了、困难、记住了、很轻松。总和等于 `reviewCount`，无评分时为 `[0, 0, 0, 0]` |
+
+同一次查询按一个北京时间确定今天，以同一个数据库快照读取本人建卡事件和所有评分日志。累计范围包含七天窗口之前的记录，截止到明天零点前。退班与删班不影响个人历史。前端根据累计评分次数计算各档占比，分母为零时显示空状态。
 
 ### 查看复习记录
 

@@ -109,6 +109,14 @@ async function request<T>(path: string, method = 'GET', data?: unknown, timeout 
 }
 
 export type StudyOverview = { totalCount: number; newCount: number; dueCount: number; earlyCount: number }
+export type StudyDay = { date: string; newSenseCount: number; reviewCount: number; durationMs: number }
+export type StudyStatistics = {
+  recentDays: StudyDay[]
+  studyDays: number
+  reviewCount: number
+  durationMs: number
+  ratingCounts: [number, number, number, number]
+}
 export const ratingLabels = ['忘记了', '困难', '记住了', '很轻松'] as const
 export type ReviewHistory = {
   state: 0 | 1 | 2 | 3
@@ -126,6 +134,8 @@ export const api = {
   review: (cardId: number, rating: number, durationMs: number) =>
     request<void>('/study:review', 'POST', { cardId, rating, durationMs }, 15000),
   studyOverview: () => request<StudyOverview>('/study/overview', 'GET', undefined, 15000),
+  studyStatistics: (signal: AbortSignal) =>
+    request<StudyStatistics>('/study/statistics', 'GET', undefined, 15000, signal),
   reviewHistory: (cardId: number, signal: AbortSignal) =>
     request<ReviewHistory>(`/study/cards/${cardId}/reviewHistory`, 'GET', undefined, 15000, signal),
   askSentence: (classId: number, taskId: number, body: SentenceContext & { question: string }, signal: AbortSignal) =>

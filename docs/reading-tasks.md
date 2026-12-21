@@ -1,6 +1,6 @@
 # 阅读任务模块
 
-更新日期：2026-12-20
+更新日期：2026-12-21
 
 先读[阅读任务交接](reading-tasks/handoff.md#本轮交接)核对开发进度。后续统一验收时直接打开[手工验收清单](reading-tasks/manual-acceptance.md)，按编号记录结果。
 
@@ -10,7 +10,7 @@
 
 ## 下次从这里继续
 
-建议下一步开发[学生个人学习统计](reading-tasks/handoff.md#下一步学生个人学习统计)，补齐今日学习、近七天趋势、评分分布和累计学习数据。演示部署暂缓。
+[学生个人学习统计](reading-tasks/review.md#个人学习统计)已支持今日学习、近七天趋势、评分分布和累计学习。下一步建议按[导入指南](reading-tasks/dictionary-import.md)在独立空库试运行完整词典导入。演示部署暂缓。
 
 学生班级详情已展示[本班累计新增释义数](reading-tasks/handoff.md#班级新增学习释义总数)。复习时翻面后可查看[当前义项的复习记录](reading-tasks/review.md#查看当前义项的复习记录)，同词不同义的进度分开显示。
 

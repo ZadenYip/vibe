@@ -45,6 +45,7 @@ async def student(backend):
 
 
 ADD = "/v1/classes/1/readingTasks/1:addToLearning"
+STATISTICS = "/v1/study/statistics"
 GENERATE = "/v1/study:generateExamples"
 EXAMPLES = [
     {"sentence": "I read law at a small college.", "targetForm": "read", "translation": "我在一所小学院攻读法律。"},
@@ -267,6 +268,7 @@ async def reading_member(backend, student):
 
 
 async def assert_task_hidden_and_card_reviewable(client):
+    assert (await client.get(STATISTICS)).json()["studyDays"] == 1
     assert (await client.get("/v1/classes")).json() == []
     assert (await client.get("/v1/classes/1")).status_code == 404
     assert (await client.get("/v1/classes/1/readingTasks")).status_code == 404
@@ -281,6 +283,8 @@ async def assert_task_hidden_and_card_reviewable(client):
         "/v1/study:review", json={"cardId": card["cardId"], "rating": 3, "durationMs": 1500}
     )
     assert reviewed.status_code == 204, reviewed.text
+    stats = (await client.get(STATISTICS)).json()
+    assert stats["reviewCount"] == 1 and stats["durationMs"] == 1500
 
 
 async def test_leave_preserves_review_and_rejoin_restores_stats(backend, student, reading_member):
@@ -375,6 +379,84 @@ async def add_card(engine, student, sense, queue=0):
             VALUES (:student,:sense,'read',1,1,:queue,:queue,'2026-01-01 02:00:00+00')
             RETURNING id
         """), {"student": student, "sense": sense, "queue": queue})
+
+
+async def test_statistics_empty_and_first_creation_only(backend, student):
+    client = backend.client
+    response = await client.get(STATISTICS)
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    empty = response.json()
+    assert empty["studyDays"] == empty["reviewCount"] == empty["durationMs"] == 0
+    assert empty["ratingCounts"] == [0, 0, 0, 0]
+    assert len(empty["recentDays"]) == 7
+    assert all(day["reviewCount"] == day["durationMs"] == day["newSenseCount"] == 0
+               for day in empty["recentDays"])
+    for _ in range(2):
+        assert (await client.post(ADD, json={"defId": 1})).status_code == 204
+    stats = (await client.get(STATISTICS)).json()
+    assert stats["studyDays"] == 1 and stats["reviewCount"] == 0
+    assert sum(day["newSenseCount"] for day in stats["recentDays"]) == 1
+
+
+async def test_statistics_beijing_boundaries_and_all_ratings(backend, student, monkeypatch):
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 20, 16, 30, tzinfo=UTC).astimezone(tz)
+
+    monkeypatch.setattr(router, "datetime", Clock)
+    client = backend.client
+    first = await add_card(backend.engine, student, 1)
+    await add_card(backend.engine, student, 2)
+    async with backend.engine.begin() as db:
+        await db.execute(text("""
+            UPDATE learning_cards SET created_at = CASE WHEN sense_id = 1
+                THEN TIMESTAMPTZ '2026-12-14 15:59:59.999+00'
+                ELSE TIMESTAMPTZ '2026-12-20 16:00+00' END
+        """))
+        await db.execute(text("""
+            INSERT INTO review_logs(card_id,review_time,scheduled_days,difficulty,stability,
+                                    learning_steps,state,rating,duration_ms)
+            SELECT :card, t, 0, 0, 0, 0, 1, 1, 100 FROM (VALUES
+                (TIMESTAMPTZ '2026-12-14 15:59:59.999+00'),
+                (TIMESTAMPTZ '2026-12-14 16:00+00'),
+                (TIMESTAMPTZ '2026-12-20 15:59:59.999+00'),
+                (TIMESTAMPTZ '2026-12-21 16:00+00')
+            ) times(t)
+        """), {"card": first})
+    for rating in (1, 2, 3, 4, 3, 3):
+        result = await client.post("/v1/study:review", json={
+            "cardId": first, "rating": rating, "durationMs": 650,
+        })
+        assert result.status_code == 204, result.text
+    stats = (await client.get(STATISTICS)).json()
+    assert stats == {
+        "studyDays": 4, "reviewCount": 9, "durationMs": 4200, "ratingCounts": [4, 1, 3, 1],
+        "recentDays": [
+            {"date": f"2026-12-{day}", "newSenseCount": new, "reviewCount": count, "durationMs": ms}
+            for day, (new, count, ms) in enumerate([
+                (0, 1, 100), (0, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0), (0, 1, 100), (1, 6, 3900),
+            ], start=15)
+        ],
+    }
+
+
+async def test_statistics_require_current_student(backend, reading_member):
+    client = backend.client
+    card = await current_card(client)
+    assert (await client.post("/v1/study:review", json={
+        "cardId": card["cardId"], "rating": 4, "durationMs": 1200,
+    })).status_code == 204
+    client.cookies.set(SESSION_COOKIE_NAME, "reading-owner")
+    assert (await client.get(STATISTICS)).status_code == 403
+    client.cookies.clear()
+    assert (await client.get(STATISTICS)).status_code == 401
+    other = await client.post("/v1/auth/register", json={"log_id": "other", "password": "password123", "role": 1})
+    assert other.status_code == 200
+    stats = (await client.get(STATISTICS)).json()
+    assert stats["studyDays"] == stats["reviewCount"] == stats["durationMs"] == 0
+    assert stats["ratingCounts"] == [0, 0, 0, 0]
 
 
 async def test_review_history_is_read_only_and_scoped_to_one_sense(backend, student):
