@@ -1,0 +1,14 @@
+.task-stats-totals {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 760px) {
+  .task-stats-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .task-stats-totals .ant-statistic-content { font-size: var(--ant-font-size-heading-4); }
+}
+
+@media (max-width: 480px) {
+  .stats-block .ant-pagination { flex-wrap: wrap; row-gap: 8px; }
+}

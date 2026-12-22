@@ -4,13 +4,45 @@
 
 ## 本轮交接
 
-**2026-12-21 · 教师注册和词形还原优化已实现，下一步做班级成员管理。** [需求核对与后续开发](requirements-review.md)记录任务书八项功能和开题报告重点用例。演示部署暂缓，手工验收留到最后统一进行。
+**2026-12-22 · `feature/reading-tasks` 已实现[班级成员管理](#班级成员管理)和[任务学情汇总](#任务学情汇总)。** 班级成员管理提交为 `944f836`。按用户安排，继续优先做其他功能，完整词典导入和「我的词库」后置。本轮没有导入词典、改开发库或做演示部署。
 
-先按[恢复现场](#恢复现场)核对本地进度，再看[班级接口](../../server/src/v1/classes/classes-api.md)、[学生退班逻辑](../../server/src/v1/classes/services/student.py)和[班级详情](../../web/src/pages/classes/ClassPage.tsx)。教师目前能看人数和任务统计，尚无独立的班级成员名单。任务书要求成员管理，具体操作见[建议范围](requirements-review.md#后续功能与范围)。
+- **先核对分支。** [恢复现场](#恢复现场)中的 6 个本地提交是 12 月 21 日的历史快照。继续使用 `feature/reading-tasks`，每完成一项功能就独立提交并推送到同名分支，核对远端结果。保留用户对 `.gitignore` 的改动。
+- **再核对需求。** [任务书八项功能对照](requirements-review.md#八项功能对照)列出了已有代码和待验内容。「我的词库」为可选扩展。演示部署暂缓，手工验收留到最后统一进行。
+- **区分已测和待验。** 本轮[自动化验证](#验证记录)通过。完整词典尚未在独立库试导入，真实模型和前后端完整联调仍待进行。
 
 下次可直接发送下面这段话。
 
-> 请读 docs/reading-tasks/handoff.md 和 docs/reading-tasks/requirements-review.md，在 feature/reading-tasks 继续开发班级成员管理。优先实现所属教师查看成员、搜索和移除确认，保留个人卡片与历史统计，核对重入和权限边界，完成自动化测试和文档。暂不导入真实词库、不改开发库、不做演示部署。
+> 请读 docs/reading-tasks/handoff.md 和 docs/reading-tasks/requirements-review.md，核对分支和工作区。继续完善不依赖完整词库的功能，候选方向是任务标题搜索和返回列表时保留原页码。不要导入真实词库、改开发库或做演示部署。
+
+## 任务学情汇总
+
+教师在已发布任务旁打开「查看统计」，可刷新、分页并按记录状态筛选。[统计页](../../web/src/pages/reading-tasks/StatsPage.tsx)在桌面显示表格，在窄屏按学生展示卡片。链接保留筛选和页码。
+
+[统计接口](api.md#任务列表与教师统计)按在班学生汇总，不受分页和筛选影响。查词或建卡也会产生记录，不能据此判断已读完。退班后历史记录单列，重入后重新计入汇总。无需迁移数据库。手工检查见[清单 C8、G0](manual-acceptance.md)。
+
+## 班级成员管理
+
+任务书第 1 项的[成员管理](requirements-review.md#后续功能与范围)已实现。所属教师从班级详情点击「班级成员」，无需先建任务。接口字段和示例见[班级 API](../../server/src/v1/classes/classes-api.md#9-查看班级成员)。
+
+### 实现与测试
+
+1. **权限和名单测试。** 参照[班级接口](../../server/src/v1/classes/classes-api.md)与[路由测试](../../server/tests/v1/classes/test_classes_router.py)。用两位教师、两个班和同名学生构造场景。即使班级尚无任务，所属教师也能看到当前学生。学生、其他教师均不能查询或移除成员，已删除班级不可操作。
+2. **独立查询在班成员。** 从[教师路由](../../server/src/v1/classes/teacher_router.py)进入[教师服务](../../server/src/v1/classes/services/teacher.py)。按[表结构](../../docker/pg/init-scripts/000_schema.sql)关联 `class_members` 与 `users`，按昵称或登录 ID 搜索，按昵称和学生 ID 升序，每页 10 人。班级详情的 `member_count` 仍表示全班在班人数。[任务统计页](../../web/src/pages/reading-tasks/StatsPage.tsx)还会展示有历史记录的已退班学生，不能用它充当当前名单。
+3. **只移除指定关系。** 参考[学生退班](../../server/src/v1/classes/services/student.py)，在同一事务内用[班级仓储](../../server/src/v1/classes/repo.py)的 `lock_owned_active_class` 核对当前教师与有效班级，再用 `delete_membership` 按班级和学生 ID 删除关系。目标已退班或重复移除均返回 204。
+4. **从教师班级详情进入。** 在[前端 API](../../web/src/services/api.ts)和[班级详情](../../web/src/pages/classes/ClassPage.tsx)接入[成员弹窗](../../web/src/pages/classes/ClassMembers.tsx)。参照[退班与删班弹窗](../../web/src/pages/classes/ClassRemoval.tsx)展示班名、目标昵称和登录 ID，支持取消和防重复提交。成功后留在本班，刷新名单和人数，若末页已空则回到最后一个有效页。
+
+### 怎样验收
+
+| 场景 | 预期结果 |
+| --- | --- |
+| 学生甲同时在 A、B 两班，A 班还有同名学生 | 教师取消后名单不变。确认从 A 班移除甲后，A 班人数减一，同名学生和 B 班成员关系不变 |
+| 甲已在 A 班阅读、建卡并评分 | 移除后无法重新进入 A 班任务。个人卡片和复习记录保留，原任务统计仍可见并标记 `hasLeftClass` |
+| 移除时甲已打开阅读页 | 沿用[现有计时规则](timing.md)，有效的原窗口仍可心跳，刷新或新开窗口时重新校验权限 |
+| 甲凭有效邀请重新加入 A 班 | 沿用入班校验，恢复原统计，取消已退班标记，名单不重复。失效邀请或错误暗号不能入班 |
+
+后端补齐[班级测试](../../server/tests/v1/classes/)和[退班、重入与心跳回归](../../server/tests/v1/study/test_study_api.py)。前端扩展[班级浏览器测试](../../web/tests/classes.test.mjs)，覆盖键盘操作、加载、空班、无搜索结果、失败重试和取消确认。手工联调见[统一清单](manual-acceptance.md) A5、G0。
+
+## 近期已完成功能
 
 ### 师生注册
 
@@ -49,12 +81,30 @@
 
 ```powershell
 git status -sb
+git rev-list --left-right --count origin/feature/reading-tasks...HEAD
 git log --oneline origin/feature/reading-tasks..HEAD
-git log -8 --oneline
+git log -8 --oneline --decorate
 git diff --stat
+git diff --cached --stat
 ```
 
-以 `feature/reading-tasks` 为集成分支，先用上面的命令核对当前分支、未提交改动及与远端跟踪分支的差异。近期业务提交依次为 `fcf7ebd`（单卡复习记录）、`264b754`（个人学习统计）、`3f58a1a`（原词与原形分组）和 `820ee23`（教师注册）。不要用旧版本覆盖本地进度。保留用户对 `.gitignore` 中 `tmp/` 的修改，不暂存该文件、本机 `.env`、临时截图、词库或毕业设计材料。
+### 2026-12-21 分支快照
+
+写本文前，`origin/feature/reading-tasks` 指向 `004cb1d`（PR #13），本地 `feature/reading-tasks` 指向 `88227e0`。`rev-list` 当时输出 `0 6`，左列为仅远端跟踪分支有的提交数，右列为仅本地有的提交数。以上命令读取本地记录。后续若要推送，先用 `git fetch origin` 更新跟踪分支，再重新核对差异。
+
+| 本地提交（由早到晚） | 内容 |
+| --- | --- |
+| `fcf7ebd` | 单卡复习记录，翻面后查看最近五次评分 |
+| `4c571ba` | 个人学习统计方案与复习记录交接 |
+| `264b754` | 个人学习统计、近七天趋势和评分分布 |
+| `3f58a1a` | 原词与原形分组、选义建卡和首次进度保留 |
+| `820ee23` | 普通注册可选教师，邀请注册限定学生 |
+| `88227e0` | 毕设需求核对与班级成员管理计划 |
+
+- 上轮仅完成本地提交，未推送、合并或清理分支。继续开发可直接沿用集成分支。保留 `main`、`feat/auth`、`feat/class-management`、`plan` 和独立演示分支 `feature/compose-demo`。旧班级分支的 `7c8e489` 与集成分支已有补丁等价，内容为建班和邀请。
+- 写本文前仅有用户对 `.gitignore` 添加 `tmp/` 的未暂存改动。保留该改动，按文件暂存本轮工作，避开 `.gitignore`、本机 `.env`、临时截图、词库和毕业设计材料。
+
+### 历史功能分支
 
 | 开发时的分支（按依赖顺序） | 已完成的工作 |
 | --- | --- |
@@ -70,7 +120,7 @@ git diff --stat
 
 ## 后续顺序
 
-1. 先做[班级成员管理](requirements-review.md#后续功能与范围)，核对名单、搜索、移除和重入规则。
+1. [班级成员管理](#班级成员管理)和[任务学情汇总](#任务学情汇总)待集中手工验收。其他业务功能优先，任务标题搜索为可选方向。
 2. 「我的词库」为可选扩展，具体范围待定。
 3. [完整词典导入器](../../server/scripts/import_dictionary.py)已完成。文件离线校验通过，含 67,984 个词条、73,208 个词性、99,244 个释义和 129,186 条例句。实际数据库试运行与正式导入待做，按[导入指南](dictionary-import.md)先用独立空库，核对 RN 样例。早期 `plan` 分支提到验证后整理 seed SQL，现有导入流程使用 JSONL，是否另交付 seed SQL 待定。
 4. 模型由用户指定。[server/.env.example](../../server/.env.example) 中 `OPENAI_MODEL`、`OPENAI_BASE_URL`、`OPENAI_API_KEY` 均留空，缺一项不调用模型。已有库启用例句前需执行 [003_generated_examples.sql](../../docker/pg/init-scripts/003_generated_examples.sql)，开发库尚未迁移。默认开启 `EXAMPLES_REVIEW`。不擅自发送真实文章或更改本机配置。
@@ -78,16 +128,16 @@ git diff --stat
 
 ### 待联调验收
 
-由用户按[统一清单](manual-acceptance.md)集中验收，现有 42 项。重点检查教师注册与建班、邀请注册与重入、阅读计时和计数、原词与原形、单卡连续学习、个人学习统计、按义项查看复习记录、真实问答、生成例句的义项与难度、轮换和个人重新生成。退班与删班放在最后，只删除本轮临时班级。接口与异常边界见[补充检查](acceptance.md)。
+由用户按[统一清单](manual-acceptance.md)集中验收，现有 45 项。重点检查教师注册与建班、邀请注册、班级名单、移除与重入、任务学情汇总与筛选、阅读计时和计数、原词与原形、单卡连续学习、个人学习统计、按义项查看复习记录、真实问答、生成例句的义项与难度、轮换和个人重新生成。退班与删班放在最后，只删除本轮临时班级。接口与异常边界见[补充检查](acceptance.md)。
 
 本地「阅读测试班」使用 [teacher01 / student01](../../docker/pg/init-scripts/example.sql)，初始密码均为 `123456`。本机已有 [bank 和 river 演示词条](../../docker/pg/demo/reading.sql)，不要重复导入或覆盖。验收新计数时优先从邀请注册新学生，避免旧卡影响结果。
 
 ## 验证记录
 
-以下是已完成的分批验证，未进行真实模型或前后端完整联调。
+本轮自动化验证使用隔离库和模拟接口，未进行真实模型或前后端完整联调。
 
-- 后端认证、班级、阅读、学习与词典测试合计 196 项通过。集成测试使用 Docker Testcontainers 的 PostgreSQL 和 Redis，模型请求用模拟响应。已覆盖师生注册后的账号与会话角色、建班权限、双词条查词计数、跨文章建卡与评分保留、个人统计、学生隔离、北京时间边界以及退班和删班后的历史保留。
-- 前端构建与相关 Oxlint 通过，保留已有大包警告。Chromium 使用模拟接口，先测 1440px 再测 390px 和 320px。串行回归 47 个场景全部通过（含 4 个父测试共 51 项），覆盖教师注册与建班、邀请注册、双词条跳转、原句问答、选义建卡和学习统计刷新。邀请注册的会话恢复场景曾等待登录按钮超时，提交按钮增加明确的无障碍名称后完整回归通过。
+- 后端认证、班级、阅读、学习与词典测试合计 202 项通过。集成测试使用 Docker Testcontainers 的 PostgreSQL 和 Redis，模型请求用模拟响应。已覆盖师生注册后的账号与会话角色、建班权限、双词条查词计数、跨文章建卡与评分保留、个人统计、在班汇总与跨页筛选、学生隔离、北京时间边界以及教师移除、退班和删班后的历史保留。
+- 前端构建与相关 Oxlint 通过，保留已有大包警告。Chromium 使用模拟接口，先测 1440px 再测 390px 和 320px。串行回归 49 个场景全部通过（含 4 个父测试共 53 项），覆盖教师注册与建班、班级名单、搜索和移除、任务统计筛选、邀请注册、双词条跳转、原句问答、选义建卡和学习统计刷新。
 - 前端使用 Ant Design React 6.7.4 和图标 6.3.4，简体中文及主题由 [ConfigProvider](../../web/src/main.tsx) 配置。按项目规范复查键盘、加载、空状态、错误反馈、文字至少 12px 和间距。
 
 以下命令从仓库根目录运行。前端浏览器测试读取本地构建，后端集成测试需要 Docker，会启动隔离容器。

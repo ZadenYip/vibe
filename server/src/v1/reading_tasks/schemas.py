@@ -1,5 +1,5 @@
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, Field, field_serializer, field_validator
 
@@ -106,5 +106,15 @@ class StudentStats(ReadingCounts):
     hasLeftClass: bool
 
 
+StatsGroup = Literal["all", "recorded", "unrecorded", "left"]
+
+
+class StatsSummary(ReadingCounts):
+    memberCount: int
+    recordedCount: int
+    leftCount: int
+
+
 class StatsPage(Page):
+    summary: StatsSummary
     studentStats: list[StudentStats]

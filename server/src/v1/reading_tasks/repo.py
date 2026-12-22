@@ -7,6 +7,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from v1.auth.models import User
 from v1.classes.models import ClassMember
 from v1.reading_tasks.models import Article, ReadingStat, ReadingTask
+from v1.reading_tasks.schemas import StatsGroup, StatsSummary
 
 PAGE_SIZE = 10
 cards = table("learning_cards", column("student_id"), column("source_task_id"))
@@ -104,24 +105,50 @@ class ReadingTaskRepo:
         )
         return result.one()
 
-    async def list_student_stats(self, *, class_id: int, task_id: int, page: int):
+    async def list_student_stats(
+        self, *, class_id: int, task_id: int, page: int, group: StatsGroup
+    ):
+        active = col(ClassMember.user_id).is_not(None)
+        recorded = col(ReadingStat.id).is_not(None)
         roster = (
-            select(User, ReadingStat, col(ClassMember.user_id).is_(None).label("has_left"))
+            select(User, ReadingStat, (~active).label("has_left"))
+            .select_from(User)
             .outerjoin(ClassMember, and_(
                 col(ClassMember.user_id) == col(User.id), col(ClassMember.class_id) == class_id
             ))
             .outerjoin(ReadingStat, and_(
                 col(ReadingStat.student_id) == col(User.id), col(ReadingStat.task_id) == task_id
             ))
-            .where(or_(col(ClassMember.user_id).is_not(None), col(ReadingStat.id).is_not(None)))
+            .where(or_(active, recorded))
         )
-        count = (await self._session.exec(select(func.count()).select_from(roster.subquery()))).one()
+        # 先汇总整个任务的在班数据，筛选和分页只影响下方名单。
+        aggregate = roster.with_only_columns(
+            func.count().filter(active).label("memberCount"),
+            func.count().filter(active, recorded).label("recordedCount"),
+            func.count().filter(~active).label("leftCount"),
+            func.coalesce(func.sum(col(ReadingStat.reading_duration_seconds)).filter(active), 0)
+            .label("readingDurationSeconds"),
+            func.coalesce(func.sum(col(ReadingStat.lookup_count)).filter(active), 0).label("lookupCount"),
+            func.coalesce(func.sum(col(ReadingStat.new_sense_count)).filter(active), 0).label("newSenseCount"),
+        )
+        totals = StatsSummary.model_validate((await self._session.exec(aggregate)).mappings().one())
+        if group == "recorded":
+            roster = roster.where(active, recorded)
+            count = totals.recordedCount
+        elif group == "unrecorded":
+            roster = roster.where(active, ~recorded)
+            count = totals.memberCount - totals.recordedCount
+        elif group == "left":
+            roster = roster.where(~active)
+            count = totals.leftCount
+        else:
+            count = totals.memberCount + totals.leftCount
         total_pages = (count + PAGE_SIZE - 1) // PAGE_SIZE
         if page > total_pages:
-            return [], total_pages
+            return [], total_pages, totals
         rows = await self._session.exec(
             roster.order_by("has_left", col(User.id))
             .offset((page - 1) * PAGE_SIZE)
             .limit(PAGE_SIZE)
         )
-        return rows.all(), total_pages
+        return rows.all(), total_pages, totals

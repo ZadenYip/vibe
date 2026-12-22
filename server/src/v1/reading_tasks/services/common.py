@@ -9,7 +9,7 @@ from v1.reading_tasks.models import ReadingStat, ReadingTask
 from v1.reading_tasks.repo import ReadingTaskRepo
 from v1.reading_tasks.schemas import (
     FullTaskDetail, PublishedTaskDetail, PublishedTaskSummary, ReadingCounts,
-    StatsPage, StudentStats, StudentTaskSummary, TaskPage, utc_timestamp,
+    StatsGroup, StatsPage, StudentStats, StudentTaskSummary, TaskPage, utc_timestamp,
 )
 
 
@@ -90,12 +90,15 @@ class ReadingTaskQuerySvc:
             return FullTaskDetail(**fields, requirements=task.requirements, content=article.content)
         return PublishedTaskDetail(**fields, requirements=task.requirements)
 
-    async def stats(self, *, class_id: int, task_id: int, user: UserSession, page: int) -> StatsPage:
+    async def stats(
+        self, *, class_id: int, task_id: int, user: UserSession, page: int, group: StatsGroup
+    ) -> StatsPage:
         await self.published(class_id, task_id, user)
-        rows, total_pages = await self._repo.list_student_stats(
-            class_id=class_id, task_id=task_id, page=page
+        rows, total_pages, totals = await self._repo.list_student_stats(
+            class_id=class_id, task_id=task_id, page=page, group=group
         )
         return StatsPage(
+            summary=totals,
             page=page,
             totalPages=total_pages,
             studentStats=[

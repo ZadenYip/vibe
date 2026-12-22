@@ -22,7 +22,7 @@ async function checkLayout(page) {
       }
     }
     const actions = [...document.querySelectorAll(
-      '.class-summary > *, .class-heading button, .ant-modal-footer button, ' +
+      '.class-summary > *, .class-heading button, .ant-modal-footer button, .stats-block [aria-pressed], ' +
       '.class-members form button[type=submit], .class-members .ant-input-affix-wrapper, .member-list button',
     )].filter(el => el.clientWidth)
     for (const [index, button] of actions.entries()) {
@@ -156,6 +156,79 @@ test('班级累计数、学生退班与教师删班（模拟接口）', async t 
     assert.deepEqual(requests, [['DELETE', '/v1/classes/12', null]])
     await page.keyboard.press('Escape')
     await dialog.waitFor({ state: 'hidden' })
+  })
+
+  await t.test('任务汇总独立于筛选和翻页，支持键盘、重试、空名单及窄屏', async t => {
+    const apiPath = origin + '/v1/classes/12/readingTasks/7'
+    const url = apiPath + '**'
+    const gate = Promise.withResolvers()
+    const students = Array.from({ length: 13 }, (_, index) => ({
+      studentId: index + 1, nickname: '阅读进阶班学生' + (index + 1) + '号', hasLeftClass: index === 12,
+      readingDurationSeconds: index === 0 ? 95 : 0, lookupCount: index === 0 ? 3 : 0,
+      newSenseCount: index === 0 ? 2 : 0,
+    }))
+    let failed = true, empty = false
+    t.after(() => page.unroute(url))
+    await page.route(url, async route => {
+      if (route.request().url() === apiPath) return route.fulfill({ json: {
+        title: '长标题阅读任务'.repeat(6), publishTime: '2026-12-20T08:00:00Z',
+      } })
+      await gate.promise
+      if (failed) return route.fulfill({ status: 503, json: { detail: { message: '统计加载失败' } } })
+      const params = new URL(route.request().url()).searchParams
+      const current = Number(params.get('page'))
+      const matches = empty ? [] : {
+        all: students, recorded: students.slice(0, 1), unrecorded: students.slice(1, 12), left: students.slice(12),
+      }[params.get('group')]
+      return route.fulfill({ json: {
+        page: current, totalPages: Math.ceil(matches.length / 10),
+        studentStats: matches.slice((current - 1) * 10, current * 10),
+        summary: empty
+          ? { memberCount: 0, recordedCount: 0, leftCount: 0, readingDurationSeconds: 0, lookupCount: 0, newSenseCount: 0 }
+          : { memberCount: 12, recordedCount: 1, leftCount: 1, readingDurationSeconds: 95, lookupCount: 3, newSenseCount: 2 },
+      } })
+    })
+    await page.goto(origin + '/classes/12/tasks/7/stats')
+    await page.getByText('正在读取学生统计').waitFor()
+    gate.resolve()
+    await page.getByText('统计加载失败').waitFor()
+    failed = false
+    await button('重试').press('Enter')
+    await page.getByRole('table').waitFor()
+    const summary = page.locator('.task-stats-totals')
+    await summary.getByText('1分35秒').waitFor()
+    await checkLayout(page)
+    await button('无记录 11').press('Enter')
+    await page.getByText('阅读进阶班学生11号').waitFor()
+    await page.locator('.ant-pagination-item-2').getByRole('button').press('Enter')
+    await page.getByText('阅读进阶班学生12号').waitFor()
+    assert.match(page.url(), /page=2&group=unrecorded/)
+    await page.reload()
+    await page.getByText('阅读进阶班学生12号').waitFor()
+    await summary.getByText('1分35秒').waitFor()
+    await button('已退班 1').press('Enter')
+    await page.getByText('阅读进阶班学生13号').waitFor()
+    await page.getByText('已退班', { exact: true }).waitFor()
+    assert.match(page.url(), /page=1&group=left/)
+    await button('有记录 1').click()
+    await page.getByText('阅读进阶班学生1号').waitFor()
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 680 })
+      await page.getByText('阅读 1分35秒').waitFor()
+      await checkLayout(page)
+      await button('无记录 11').click()
+      await page.getByText('阅读进阶班学生11号').waitFor()
+      await checkLayout(page)
+      await button('有记录 1').click()
+    }
+    empty = true
+    await button('全部 13').click()
+    await page.getByText('暂无在班学生或历史记录').waitFor()
+    await checkLayout(page)
+    empty = false
+    await button('刷新统计').press('Enter')
+    await button('全部 13').waitFor()
+    await page.setViewportSize({ width: 1440, height: 900 })
   })
 
   await t.test('班级成员支持搜索、重试、移除确认和末页回退', async t => {

@@ -70,6 +70,9 @@ export type StudentStats = ReadingCounts & {
   hasLeftClass: boolean
 }
 export type Page<T> = { page: number; totalPages: number } & T
+export type StatsGroup = 'all' | 'recorded' | 'unrecorded' | 'left'
+export type StatsSummary = ReadingCounts & { memberCount: number; recordedCount: number; leftCount: number }
+export type StudentStatsPage = Page<{ studentStats: StudentStats[]; summary: StatsSummary }>
 export type TaskPage = Page<{ readingTasks: ReadingTask[]; myClassNewSenseCount?: number }>
 
 export class ApiError extends Error {
@@ -194,8 +197,8 @@ export const api = {
     request<TaskDetail>(`/classes/${classId}/readingTasks/${taskId}?view=FULL`),
   updateTask: (classId: number, taskId: number, patch: Partial<Pick<TaskDraft, 'title' | 'requirements' | 'content'>>) =>
     request<TaskDraft>(`/classes/${classId}/readingTasks/${taskId}`, 'PATCH', patch),
-  stats: (classId: number, taskId: number, page: number) =>
-    request<Page<{ studentStats: StudentStats[] }>>(`/classes/${classId}/readingTasks/${taskId}/studentStats?page=${page}`),
+  stats: (classId: number, taskId: number, page: number, group: StatsGroup, signal: AbortSignal) =>
+    request<StudentStatsPage>(`/classes/${classId}/readingTasks/${taskId}/studentStats?page=${page}&group=${group}`, 'GET', undefined, 15_000, signal),
 }
 
 export function taskIdFromName(name: string): number {

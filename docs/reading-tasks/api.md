@@ -106,14 +106,16 @@
 
 - 班级列表返回 `readingTasks`、`page` 和 `totalPages`。仅列出本班已发布任务，按发布时间降序，同一时间按任务 ID 降序。每项包含 `name`、`title`、`publishTime`。仅学生响应另含本人的 `myStats`，其中 `readingDurationSeconds`、`lookupCount`、`newSenseCount` 均为非负整数，无记录时三项均为 `0`。
 - 学生任务列表顶层的 `myClassNewSenseCount` 是本人首次从本班任务加入学习的义项总数。按学习卡的 `source_task_id` 关联来源任务统计，跨任务、跨班重复加入只归首次来源，同词不同义分别计数。无记录返回 `0`，翻页或请求超出范围的页码时总数不变。退班后无法访问，重入后保留原累计数。教师响应省略此字段。
-- 教师统计返回 `studentStats`、`page` 和 `totalPages`。每行包含数字 `studentId`（行标识）、昵称 `nickname`、布尔值 `hasLeftClass`，以及上述三项统计字段。先列全部在班成员，无记录者补零，再列有该任务统计记录的退班学生，两组各按学生 ID 升序。按完整名单排序后分页。列表、详情和统计查询均为只读。
+- 教师统计返回 `summary`、`studentStats`、`page` 和 `totalPages`。每行包含数字 `studentId`（行标识）、昵称 `nickname`、布尔值 `hasLeftClass`，以及上述三项统计字段。默认先列全部在班成员，无记录者补零，再列有该任务统计记录的退班学生，两组各按学生 ID 升序。列表、详情和统计查询均为只读。
+- `group` 默认为 `all`。传 `recorded` 或 `unrecorded` 分别查询有、无本任务统计记录的在班学生，传 `left` 只查有历史记录的退班学生。其他值返回 422。先筛选再分页，`totalPages` 随筛选变化。
+- `summary` 独立于筛选和分页。`memberCount` 是在班人数，`recordedCount` 是有记录的在班人数，`leftCount` 是有历史记录的退班人数。仅进入页面未产生统计时计为无记录，只查词或建卡时即使阅读时长为零也算有记录。三项累计值仅汇总在班学生，同一释义由不同学生首次加入时分别计数。
 
 两种列表均固定每页 10 条。省略 `page` 取 `1`，只接受正整数字面值。零、负数、小数（包括 `1.0`）或非数字均返回 `422`。成功响应的 `page` 是请求页码，`totalPages` 是总条数除以 10 后向上取整。分页栏只显示页码，总页数为零时隐藏。
 
 | 分页情形 | HTTP | 响应示例 |
 | --- | --- | --- |
 | 班级尚无已发布任务，省略页码 | `200` | `{"readingTasks":[],"page":1,"totalPages":0}` |
-| 统计名单有 11 人，请求第 3 页 | `200` | `{"studentStats":[],"page":3,"totalPages":2}` |
+| 在班 11 人且均无记录，请求第 3 页 | `200` | `{"studentStats":[],"page":3,"totalPages":2,"summary":{"memberCount":11,"recordedCount":0,"leftCount":0,"readingDurationSeconds":0,"lookupCount":0,"newSenseCount":0}}` |
 
 ### 查询与管理权限
 

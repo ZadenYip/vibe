@@ -3,7 +3,7 @@ from fastapi import APIRouter
 from v1.auth.session import TeacherUser
 from v1.reading_tasks.common_router import PageQuery, ResourceId
 from v1.reading_tasks.deps import ReadingTaskQuerySvcDep, TeacherReadingTaskSvcDep
-from v1.reading_tasks.schemas import DraftSave, PublishedTaskPatch, StatsPage, TaskWriteRead
+from v1.reading_tasks.schemas import DraftSave, PublishedTaskPatch, StatsGroup, StatsPage, TaskWriteRead
 
 router = APIRouter()
 
@@ -47,5 +47,8 @@ async def update_task(
 async def list_student_stats(
     class_id: ResourceId, task_id: ResourceId, user: TeacherUser,
     service: ReadingTaskQuerySvcDep, page: PageQuery = "1",
+    group: StatsGroup = "all",
 ) -> StatsPage:
-    return await service.stats(class_id=class_id, task_id=task_id, user=user, page=int(page))
+    return await service.stats(
+        class_id=class_id, task_id=task_id, user=user, page=int(page), group=group
+    )
