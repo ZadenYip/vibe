@@ -9,8 +9,12 @@ const classroom = { id: 12, name: '高一英语阅读与写作进阶训练班', 
 async function checkLayout(page) {
   // 弹窗以缩放动画打开，等它到达实际尺寸再量间距。
   await page.locator('[role=dialog]').evaluateAll(async dialogs => {
+    if (!dialogs.length) return
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
     await Promise.allSettled(dialogs.flatMap(el => el.getAnimations().map(a => a.finished)))
   })
+  await page.waitForFunction(() => [...document.querySelectorAll('.ant-modal:has(.ant-modal-footer)')]
+    .every(el => !el.clientWidth || Math.abs(el.getBoundingClientRect().width - el.offsetWidth) < 1))
   const issues = await page.evaluate(() => {
     const errors = []
     if (document.documentElement.scrollWidth > innerWidth) errors.push('页面横向溢出')

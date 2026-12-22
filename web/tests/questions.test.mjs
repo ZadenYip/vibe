@@ -86,6 +86,12 @@ test('阅读原句问答（模拟接口）', async t => {
   }
 
   async function layout() {
+    // 浮窗可见时缩放动画可能尚未结束，按最终尺寸检查边距和词条间距。
+    await page.locator('.ant-popover:has(.dictionary-popover)').evaluateAll(async panels => {
+      if (!panels.length) return
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      await Promise.allSettled(panels.flatMap(panel => panel.getAnimations().map(a => a.finished)))
+    })
     assert.deepEqual(await page.evaluate(() => {
       const issues = []
       if (document.documentElement.scrollWidth > innerWidth) issues.push('页面溢出')

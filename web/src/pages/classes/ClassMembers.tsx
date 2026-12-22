@@ -103,7 +103,8 @@ export default function ClassMembers({ classroom, onCount, disabled }: Props) {
           </>}
       </Flex>
     </Modal>
-    <Modal open={!!target} title="移除班级成员？" okText="确认移除" okButtonProps={{ danger: true }}
+    <Modal open={!!target} title="移除班级成员？" okText="确认移除"
+      okButtonProps={{ danger: true, 'aria-label': '确认移除' }}
       confirmLoading={busy} cancelButtonProps={{ disabled: busy }} keyboard={!busy}
       closable={!busy} mask={{ closable: !busy }} onOk={remove} onCancel={() => setTarget(undefined)}>
       <Flex vertical gap={12} className="class-members">

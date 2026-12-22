@@ -40,7 +40,8 @@ export default function ClassRemoval({ classroom, action, disabled }: Props) {
       onClick={() => { setError(''); setOpen(true) }}>
       {verb}班级
     </Button>
-    <Modal open={open} title={`${verb}班级？`} okText={`确认${verb}`} okButtonProps={{ danger: true }}
+    <Modal open={open} title={`${verb}班级？`} okText={`确认${verb}`}
+      okButtonProps={{ danger: true, 'aria-label': `确认${verb}` }}
       confirmLoading={busy} cancelButtonProps={{ disabled: busy }} closable={!busy}
       keyboard={!busy} mask={{ closable: !busy }} onOk={confirm} onCancel={() => setOpen(false)}>
       <Flex vertical gap={12}>
