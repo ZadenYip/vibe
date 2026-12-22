@@ -1,9 +1,110 @@
 from http.cookies import SimpleCookie
 
 import pytest
+from sqlalchemy import text
 
 from tests.conftest import Backend
 from v1.auth.session import SESSION_COOKIE_NAME
+
+
+@pytest.mark.anyio
+async def test_teacher_manages_only_current_members_of_owned_class(backend: Backend) -> None:
+    client = backend.client
+    _, owner = await register(backend, login_id="owner", role=2)
+    paths = []
+    codes = []
+    for name in ("甲班", "乙班"):
+        created = await client.post("/v1/classes", json={"name": name})
+        path = f"/v1/classes/{created.json()['id']}"
+        paths.append(path)
+        invite = await client.post(f"{path}:createJoinLink", json={"passphrase": "abc"})
+        codes.append(invite.json()["invite_code"])
+    a, b = paths
+    roster = f"{a}/members"
+    empty = {"members": [], "member_count": 0, "total": 0, "page": 1, "total_pages": 0}
+    assert (await client.get(roster)).json() == empty
+    assert (await client.get(roster, params={"page": 0})).status_code == 422
+
+    first, session = await register(backend, login_id="alice", role=1)
+    for code in codes:
+        assert (await client.post("/v1/classes:join", json={
+            "invite_code": code, "passphrase": "abc"
+        })).json() is True
+    second, _ = await register(backend, login_id="betty", role=1)
+    join = {"invite_code": codes[0], "passphrase": "abc"}
+    assert (await client.post("/v1/classes:join", json=join)).json() is True
+    async with backend.engine.begin() as db:
+        await db.execute(text("UPDATE users SET nickname='小明' WHERE role=1"))
+
+    target = f"{roster}/{first}"
+
+    async def denied(status: int) -> None:
+        assert (await client.get(roster)).status_code == status
+        assert (await client.delete(target)).status_code == status
+
+    await denied(403)
+    await register(backend, login_id="other-owner", role=2)
+    await denied(404)
+    client.cookies.clear()
+    await denied(401)
+    client.cookies.set(SESSION_COOKIE_NAME, owner)
+    expected = [
+        {"student_id": first, "nickname": "小明", "login_id": "alice"},
+        {"student_id": second, "nickname": "小明", "login_id": "betty"},
+    ]
+    assert (await client.get(roster, params={"q": " 明 "})).json()["members"] == expected
+    assert (await client.get(roster, params={"q": "LIC"})).json() == {
+        "members": expected[:1], "member_count": 2, "total": 1, "page": 1, "total_pages": 1
+    }
+    for q in ("%", "_", "其他人"):
+        assert (await client.get(roster, params={"q": q})).json() == {**empty, "member_count": 2}
+    assert (await client.get(a)).json()["member_count"] == 2
+    for _ in range(2):
+        removed = await client.delete(target)
+        assert removed.status_code == 204 and not removed.content
+    assert (await client.get(roster)).json()["members"] == expected[1:]
+    assert (await client.get(a)).json()["member_count"] == 1
+    assert (await client.get(f"{b}/members")).json()["members"] == expected[:1]
+    client.cookies.set(SESSION_COOKIE_NAME, session)
+    assert (await client.get(a)).status_code == 404
+    assert (await client.get(b)).status_code == 200
+    wrong = await client.post("/v1/classes:join", json={**join, "passphrase": "bad"})
+    assert wrong.status_code == 400
+    assert (await client.get(a)).status_code == 404
+    assert (await client.post("/v1/classes:join", json=join)).json() is True
+    assert (await client.post("/v1/classes:join", json=join)).json() is False
+    client.cookies.set(SESSION_COOKIE_NAME, owner)
+    assert (await client.get(roster)).json()["members"] == expected
+    assert (await client.delete(a)).status_code == 204
+    await denied(404)
+
+
+@pytest.mark.anyio
+async def test_member_page_shrinks_after_last_removal(backend: Backend) -> None:
+    client = backend.client
+    await register(backend, login_id="owner", role=2)
+    created = await client.post("/v1/classes", json={"name": "分页班"})
+    class_id = created.json()["id"]
+    async with backend.engine.begin() as db:
+        await db.execute(text("""
+            WITH students AS (
+                INSERT INTO users(login_id, nickname, role, password_hash)
+                SELECT 'user' || n, '同名', 1, 'unused' FROM generate_series(1,11) AS n
+                RETURNING id
+            )
+            INSERT INTO class_members(class_id,user_id) SELECT :cid,id FROM students
+        """), {"cid": class_id})
+    roster = f"/v1/classes/{class_id}/members"
+    first = (await client.get(roster)).json()
+    last = (await client.get(roster + "?page=2")).json()
+    assert len(first["members"]) == 10 and len(last["members"]) == 1
+    assert last["total_pages"] == last["page"] == 2
+    target = last["members"][0]["student_id"]
+    assert first["members"][-1]["student_id"] < target
+    assert (await client.delete(f"{roster}/{target}")).status_code == 204
+    assert (await client.get(roster + "?page=2")).json() == {
+        **first, "total_pages": 1, "total": 10, "member_count": 10
+    }
 
 
 @pytest.mark.anyio

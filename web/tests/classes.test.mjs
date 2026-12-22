@@ -7,6 +7,10 @@ const origin = 'https://classes.test'
 const classroom = { id: 12, name: '高一英语阅读与写作进阶训练班', description: null, teacher_id: 1, member_count: 3 }
 
 async function checkLayout(page) {
+  // 弹窗以缩放动画打开，等它到达实际尺寸再量间距。
+  await page.locator('[role=dialog]').evaluateAll(async dialogs => {
+    await Promise.allSettled(dialogs.flatMap(el => el.getAnimations().map(a => a.finished)))
+  })
   const issues = await page.evaluate(() => {
     const errors = []
     if (document.documentElement.scrollWidth > innerWidth) errors.push('页面横向溢出')
@@ -17,11 +21,14 @@ async function checkLayout(page) {
         errors.push(el.textContent)
       }
     }
-    const actions = [...document.querySelectorAll('.class-summary > *, .class-heading button, .ant-modal-footer button')]
+    const actions = [...document.querySelectorAll(
+      '.class-summary > *, .class-heading button, .ant-modal-footer button, ' +
+      '.class-members form button[type=submit], .class-members .ant-input-affix-wrapper, .member-list button',
+    )].filter(el => el.clientWidth)
     for (const [index, button] of actions.entries()) {
       const a = button.getBoundingClientRect()
       for (const other of actions.slice(index + 1)) {
-        if (button.closest('main') !== other.closest('main')) continue
+        if (button.closest('main, [role=dialog]') !== other.closest('main, [role=dialog]')) continue
         const b = other.getBoundingClientRect()
         if (Math.max(a.left - b.right, b.left - a.right, a.top - b.bottom, b.top - a.bottom) < 4) {
           errors.push(button.textContent + ' 紧贴 ' + other.textContent)
@@ -89,6 +96,7 @@ test('班级累计数、学生退班与教师删班（模拟接口）', async t 
     await checkLayout(page)
     user = { id: 2, role: 1 }
     await openClass()
+    assert.equal(await button('班级成员').count(), 0)
     assert.equal(await button('邀请学生').count(), 0)
     assert.equal(await button('删除班级').count(), 0)
     await button('退出班级').press('Enter')
@@ -109,13 +117,14 @@ test('班级累计数、学生退班与教师删班（模拟接口）', async t 
     await button('退出班级').click()
     await button('确认退出').click()
     await dialog.getByText('你不是该班级成员').waitFor()
+    await button('确认退出').waitFor()
     await button('取消').click()
     await dialog.waitFor({ state: 'hidden' })
-    await button('退出班级').click()
-    await dialog.waitFor()
+    await button('退出班级').press('Enter')
+    await dialog.getByText(classroom.name).waitFor()
     assert.equal(await dialog.getByRole('alert').count(), 0)
     status = 404
-    await button('确认退出').click()
+    await button('确认退出').press('Enter')
     await dialog.getByText(/班级不存在或无权访问/).waitFor()
     assert.equal(lists, 0)
     assert.deepEqual(requests, Array(2).fill(['POST', '/v1/classes/12:leave', null]))
@@ -127,6 +136,7 @@ test('班级累计数、学生退班与教师删班（模拟接口）', async t 
     requests.length = 0
     user = { id: 3, role: 2 }
     await openClass()
+    assert.equal(await button('班级成员').count(), 0)
     assert.equal(await button('删除班级').count(), 0)
     assert.equal(await button('退出班级').count(), 0)
     user = { id: 1, role: 2 }
@@ -146,6 +156,106 @@ test('班级累计数、学生退班与教师删班（模拟接口）', async t 
     assert.deepEqual(requests, [['DELETE', '/v1/classes/12', null]])
     await page.keyboard.press('Escape')
     await dialog.waitFor({ state: 'hidden' })
+  })
+
+  await t.test('班级成员支持搜索、重试、移除确认和末页回退', async t => {
+    const url = origin + '/v1/classes/12/members**'
+    const gate = Promise.withResolvers()
+    const removal = Promise.withResolvers()
+    const deletes = []
+    let failed = true
+    let students = Array.from({ length: 11 }, (_, index) => ({
+      student_id: index + 1, login_id: 'student-login-' + (index + 1), nickname: '同名学生英语阅读与写作进阶训练',
+    }))
+    t.after(() => page.unroute(url))
+    await page.route(url, async route => {
+      const req = route.request()
+      const { pathname, searchParams } = new URL(req.url())
+      if (req.method() === 'DELETE') {
+        deletes.push(pathname)
+        if (deletes.length === 1) {
+          return route.fulfill({ status: 503, json: { detail: { message: '移除失败' } } })
+        }
+        await removal.promise
+        students = students.filter(s => pathname !== '/v1/classes/12/members/' + s.student_id)
+        return route.fulfill({ status: 204 })
+      }
+      if (failed) {
+        await gate.promise
+        return route.fulfill({ status: 503, json: { detail: { message: '名单加载失败' } } })
+      }
+      const q = searchParams.get('q')
+      const matches = students.filter(s => s.login_id.includes(q) || s.nickname.includes(q))
+      const totalPages = Math.ceil(matches.length / 10)
+      const current = Math.min(Number(searchParams.get('page')), totalPages || 1)
+      return route.fulfill({ json: {
+        members: matches.slice((current - 1) * 10, current * 10),
+        member_count: students.length, total: matches.length, page: current, total_pages: totalPages,
+      } })
+    })
+
+    await openClass()
+    await button('班级成员').press('Enter')
+    await dialog.getByText('正在读取班级成员').waitFor()
+    gate.resolve()
+    await dialog.getByText('名单加载失败').waitFor()
+    failed = false
+    await button('重试').press('Enter')
+    await dialog.getByText('全班 11 人').waitFor()
+    await checkLayout(page)
+    const input = page.getByRole('textbox', { name: '昵称或登录 ID' })
+    await input.fill('  %&+  ')
+    await input.press('Enter')
+    await dialog.getByText('没有匹配的学生').waitFor()
+    await dialog.getByText('「%&+」匹配 0 人 · 全班 11 人').waitFor()
+    await input.fill('login-11')
+    await button('搜索').click()
+    await dialog.getByText('「login-11」匹配 1 人 · 全班 11 人').waitFor()
+    await page.getByText('11 位学生').waitFor()
+    const remove = button('移除 student-login-11')
+    await remove.press('Enter')
+    const confirm = page.getByRole('dialog', { name: '移除班级成员？' })
+    assert.match(await confirm.innerText(), /同名学生.*student-login-11.*高一英语阅读/)
+    await checkLayout(page)
+    await button('取消').click()
+    await confirm.waitFor({ state: 'hidden' })
+    assert.deepEqual(deletes, [])
+    await button('查看全部').press('Enter')
+    await page.locator('.ant-pagination-next button').press('Enter')
+    await remove.waitFor()
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 640 })
+      await checkLayout(page)
+      await remove.press('Enter')
+      await confirm.waitFor()
+      await checkLayout(page)
+      await button('取消').click()
+      await confirm.waitFor({ state: 'hidden' })
+    }
+    await remove.click()
+    await button('确认移除').click()
+    await confirm.getByText('移除失败').waitFor()
+    await button('确认移除').press('Enter')
+    await confirm.locator('.ant-btn-loading').waitFor()
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Escape')
+    assert.ok(await button('取消').isDisabled())
+    removal.resolve()
+    await confirm.waitFor({ state: 'hidden' })
+    await button('移除 student-login-1').waitFor()
+    await page.getByText('10 位学生').waitFor()
+    assert.equal(await remove.count(), 0)
+    assert.deepEqual(deletes, Array(2).fill('/v1/classes/12/members/11'))
+    assert.equal(page.url(), origin + '/classes/12')
+    await checkLayout(page)
+    await input.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    students = []
+    await button('班级成员').click()
+    await dialog.getByText('班级暂无学生').waitFor()
+    await page.getByText('0 位学生').waitFor()
+    await checkLayout(page)
+    await page.setViewportSize({ width: 1440, height: 900 })
   })
 
   await t.test('加载和失败时隐藏累计数，键盘重试及翻页后显示本人的班级累计数', async t => {

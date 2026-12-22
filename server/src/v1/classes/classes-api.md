@@ -6,7 +6,7 @@
 
 - 所有接口需要登录，浏览器携带登录接口设置的 `__Host-session_id` Cookie，不使用 Bearer Token。
 - Cookie 为 HttpOnly、Secure、SameSite=Strict。联调使用 HTTPS；跨源调用还需要部署侧允许携带凭据的 CORS 配置，`credentials: "include"` 不会绕过 SameSite 限制。
-- 当前用户身份从会话获取，请求中不传 `teacher_id`、`student_id` 或 `role`。
+- 当前用户身份从会话获取。移除成员路径中的 `student_id` 仅指定操作对象。
 - 有请求体时使用 `Content-Type: application/json`，不接受未声明字段。
 - 路径中的 `class_id` 是大于 0 的整数。
 - 成功响应直接返回对象、数组或布尔值，没有 `data` 包装。
@@ -24,6 +24,8 @@
 | POST | `/v1/classes/{class_id}:revokeJoinLink` | 所属老师 | 204 |
 | POST | `/v1/classes:join` | 学生 | 200，true 或 false |
 | POST | `/v1/classes/{class_id}:leave` | 班级学生成员 | 204 |
+| GET | `/v1/classes/{class_id}/members` | 所属老师 | 200，当前成员分页 |
+| DELETE | `/v1/classes/{class_id}/members/{student_id}` | 所属老师 | 204 |
 
 冒号动作是路径的一部分，例如 `/v1/classes/10000:createJoinLink`。
 
@@ -204,6 +206,34 @@ https://<前端域名>/join-class?invite_code=<邀请码>
 - 班级不存在或已删除：`404 CLASS_NOT_FOUND`。
 - 当前学生不是成员，包括已退出后再次退出：`403 FORBIDDEN`，消息为“你不是该班级成员”。
 - 非学生调用：`403 FORBIDDEN`。
+
+## 9. 查看班级成员
+
+`GET /v1/classes/{class_id}/members?page=1&q=alice`
+
+仅列出当前在班学生，无需发布任务。按昵称、学生 ID 升序，每页 10 人。`page` 默认 1，超出末页时返回最后一页。可选 `q` 最长 32 字符，去掉首尾空白后按昵称或登录 ID 做不区分大小写的子串匹配，% 和 _ 按字面匹配。空查询列出全班。
+
+```json
+{
+  "members": [{ "student_id": 10001, "nickname": "小明", "login_id": "alice" }],
+  "member_count": 25,
+  "total": 1,
+  "page": 1,
+  "total_pages": 1
+}
+```
+
+`member_count` 始终是全班人数。`total` 和 `total_pages` 按匹配结果计算。无匹配时两者均为 0，返回第 1 页和空数组。页码小于 1 或查询过长返回 422。
+
+## 10. 移除班级成员
+
+`DELETE /v1/classes/{class_id}/members/{student_id}`
+
+无请求体。`student_id` 使用名单里的正整数 ID。确认时展示班名、昵称和登录 ID。仅删除指定班级与该学生的关系，目标已退班或重复移除均返回 204。成功后用原搜索条件和页码重查，按返回的实际页码和全班人数更新页面。
+
+学生不能重新进入本班任务，已有有效计时窗口仍可心跳。个人卡片、复习记录和其他班级关系保留。任务历史统计标记 `hasLeftClass`，凭有效邀请重新加入后恢复在班状态。
+
+两个成员接口均要求所属老师登录。未登录返回 401，学生访问返回 403，其他老师、班级不存在或已删除返回 404 `CLASS_NOT_FOUND`。
 
 ## 错误响应与处理
 

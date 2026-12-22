@@ -28,6 +28,14 @@ export type StudyCard = {
 }
 
 export type RegistrationRole = 1 | 2
+export type ClassMember = { student_id: number; login_id: string; nickname: string }
+export type MemberPage = {
+  members: ClassMember[]
+  member_count: number
+  total: number
+  page: number
+  total_pages: number
+}
 export type CurrentUser = { id: number; role: number }
 export type ClassRoom = {
   id: number
@@ -158,6 +166,10 @@ export const api = {
   logout: () => request<void>('/auth/logout', 'POST'),
   classes: () => request<ClassRoom[]>('/classes'),
   classDetail: (classId: number) => request<ClassRoom & { member_count: number }>(`/classes/${classId}`),
+  classMembers: (classId: number, page: number, query: string, signal: AbortSignal) =>
+    request<MemberPage>(`/classes/${classId}/members?page=${page}&q=${encodeURIComponent(query)}`, 'GET', undefined, 15_000, signal),
+  removeMember: (classId: number, studentId: number) =>
+    request<void>(`/classes/${classId}/members/${studentId}`, 'DELETE', undefined, 15_000),
   createClass: (name: string, description: string | null) =>
     request<ClassRoom>('/classes', 'POST', { name, description }),
   createJoinLink: (classId: number, passphrase: string) =>

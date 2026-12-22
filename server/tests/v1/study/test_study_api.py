@@ -343,7 +343,8 @@ async def assert_task_hidden_and_card_reviewable(client):
     assert stats["reviewCount"] == 1 and stats["durationMs"] == 1500
 
 
-async def test_leave_preserves_review_and_rejoin_restores_stats(backend, student, reading_member):
+@pytest.mark.parametrize("action", ["leave", "remove"])
+async def test_leave_preserves_review_and_rejoin_restores_stats(backend, student, reading_member, action):
     student_session, invite_code = reading_member
     client = backend.client
     base = "/v1/classes/1/readingTasks"
@@ -351,7 +352,12 @@ async def test_leave_preserves_review_and_rejoin_restores_stats(backend, student
     assert before_page["myClassNewSenseCount"] == 1
     before = before_page["readingTasks"][0]["myStats"]
     assert before["lookupCount"] == before["newSenseCount"] == 1
-    left = await client.post("/v1/classes/1:leave")
+    if action == "remove":
+        client.cookies.set(SESSION_COOKIE_NAME, "reading-owner")
+        left = await client.delete(f"/v1/classes/1/members/{student}")
+        client.cookies.set(SESSION_COOKIE_NAME, student_session)
+    else:
+        left = await client.post("/v1/classes/1:leave")
     assert left.status_code == 204 and not left.content
     assert (await client.post("/v1/classes/1:leave")).status_code == 403
     await assert_task_hidden_and_card_reviewable(client)
@@ -370,10 +376,13 @@ async def test_leave_preserves_review_and_rejoin_restores_stats(backend, student
     assert (await client.get(base)).json() == before_page
     assert (await client.post(f"{base}/1:addToLearning", json={"defId": 2})).status_code == 204
     assert (await client.get("/v1/study/overview")).json()["totalCount"] == 1
+    client.cookies.set(SESSION_COOKIE_NAME, "reading-owner")
+    restored = (await client.get(f"{base}/1/studentStats")).json()["studentStats"]
+    assert restored == [{**stats[0], "hasLeftClass": False}]
 
 
-@pytest.mark.parametrize("action", ["leave", "delete"])
-async def test_existing_reading_window_keeps_heartbeat_but_cannot_reenter(backend, reading_member, action):
+@pytest.mark.parametrize("action", ["leave", "remove", "delete"])
+async def test_existing_reading_window_keeps_heartbeat_but_cannot_reenter(backend, student, reading_member, action):
     """退班或删班后，旧窗口仍能心跳，新窗口不能进入或接管计时。"""
     student_session, _ = reading_member
     client = backend.client
@@ -384,7 +393,8 @@ async def test_existing_reading_window_keeps_heartbeat_but_cannot_reenter(backen
         assert (await client.post("/v1/classes/1:leave")).status_code == 204
     else:
         client.cookies.set(SESSION_COOKIE_NAME, "reading-owner")
-        assert (await client.delete("/v1/classes/1")).status_code == 204
+        path = "/v1/classes/1" if action == "delete" else f"/v1/classes/1/members/{student}"
+        assert (await client.delete(path)).status_code == 204
         client.cookies.set(SESSION_COOKIE_NAME, student_session)
 
     denied = await client.post(f"{task}:enter", json={"windowId": str(uuid4())})
@@ -547,6 +557,29 @@ async def test_review_history_is_read_only_and_scoped_to_one_sense(backend, stud
     async with backend.engine.connect() as db:
         assert (await db.execute(snapshot, {"card": first})).one() == before
         assert await db.scalar(text("SELECT count(*) FROM review_logs")) == 6
+
+
+async def test_teacher_removal_keeps_existing_ratings_and_rejects_revoked_invite(
+    backend, student, reading_member
+):
+    client = backend.client
+    student_session, invite_code = reading_member
+    card = await current_card(client)
+    url = f"/v1/study/cards/{card['cardId']}/reviewHistory"
+    reviewed = await client.post(
+        "/v1/study:review", json={"cardId": card["cardId"], "rating": 3, "durationMs": 1200}
+    )
+    assert reviewed.status_code == 204
+    before = (await client.get(url)).json()
+    assert before["reviewCount"] == 1
+    client.cookies.set(SESSION_COOKIE_NAME, "reading-owner")
+    assert (await client.delete(f"/v1/classes/1/members/{student}")).status_code == 204
+    assert (await client.post("/v1/classes/1:revokeJoinLink")).status_code == 204
+    client.cookies.set(SESSION_COOKIE_NAME, student_session)
+    invalid = await client.post("/v1/classes:join", json={"invite_code": invite_code})
+    assert invalid.status_code == 404
+    assert (await client.get("/v1/classes/1")).status_code == 404
+    assert (await client.get(url)).json() == before
 
 
 async def test_review_history_access_after_leaving_and_across_accounts(backend, reading_member):

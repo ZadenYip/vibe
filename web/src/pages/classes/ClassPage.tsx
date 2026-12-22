@@ -1,11 +1,12 @@
 import { Button, Tag } from 'antd'
 import { useAuth } from '../auth/AuthContext'
 import { formatDuration } from '../../services/api'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, errorMessage, formatDate, type ClassRoom, type TaskPage, taskIdFromName } from '../../services/api'
 import { ErrorPanel, Pagination, LoadingScreen } from '../../components/common/ui'
 import ClassInvitation from './ClassInvitation'
+import ClassMembers from './ClassMembers'
 import ClassRemoval from './ClassRemoval'
 
 export default function ClassPage() {
@@ -30,6 +31,9 @@ function ClassDetail({ classId, currentPage }: { classId: number; currentPage: n
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [creatingDraft, setCreatingDraft] = useState(false)
+  const updateCount = useCallback((count: number) => {
+    setClassroom(current => current && { ...current, member_count: count })
+  }, [])
 
   useEffect(() => {
     if (!loading) return
@@ -78,6 +82,7 @@ function ClassDetail({ classId, currentPage }: { classId: number; currentPage: n
             </div>
             {student && classroom && <ClassRemoval classroom={classroom} action="leave" />}
             {classroom && user?.role === 2 && classroom.teacher_id === user.id && <div className="class-actions">
+              <ClassMembers classroom={classroom} onCount={updateCount} disabled={creatingDraft} />
               <ClassInvitation classroom={classroom} />
               <Button type="primary" onClick={openDraft} disabled={creatingDraft}>
                 <span aria-hidden="true">＋</span> {creatingDraft ? '正在打开草稿…' : '布置阅读任务'}
