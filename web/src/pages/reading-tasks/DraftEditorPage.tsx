@@ -6,13 +6,16 @@ import { ConfirmDialog, ErrorPanel, LoadingScreen, Notice, SaveIndicator } from 
 import { DraftFieldsForm } from '../../components/reading-tasks/TaskEditorFields'
 
 import { toDraftFields, type DraftFields } from './types'
+import { taskListLocation } from './taskListLocation'
 const serialize = (fields: DraftFields) => JSON.stringify(fields)
 
 export default function DraftEditorPage() {
   const { classId: classIdParam } = useParams()
   const [searchParams] = useSearchParams()
   const classId = Number(classIdParam)
+  const tasks = taskListLocation(classId, searchParams, 'listPage')
   const taskId = Number(searchParams.get('task'))
+  const validAddress = Number.isSafeInteger(classId) && classId > 0 && Number.isSafeInteger(taskId) && taskId > 0
   const navigate = useNavigate()
   const [fields, setFields] = useState<DraftFields>({ title: '', requirements: '', content: '' })
   const latestRef = useRef(fields)
@@ -26,7 +29,7 @@ export default function DraftEditorPage() {
   const [pageError, setPageError] = useState('')
   const [publishOpen, setPublishOpen] = useState(false)
   const [publishing, setPublishing] = useState(false)
-  const isDirty = !savedFields || serialize(fields) !== serialize(savedFields)
+  const isDirty = savedFields !== null && serialize(fields) !== serialize(savedFields)
   const blocker = useBlocker(() => isDirty)
 
   useEffect(() => {
@@ -38,7 +41,7 @@ export default function DraftEditorPage() {
 
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
-      if (!savedRef.current || serialize(latestRef.current) !== serialize(savedRef.current)) {
+      if (savedRef.current && serialize(latestRef.current) !== serialize(savedRef.current)) {
         event.preventDefault()
         event.returnValue = ''
       }
@@ -48,12 +51,8 @@ export default function DraftEditorPage() {
   }, [])
 
   useEffect(() => {
+    if (!validAddress) return
     let cancelled = false
-    if (!Number.isInteger(classId) || classId < 1 || !Number.isInteger(taskId) || taskId < 1) {
-      setPageError('草稿地址无效，请从班级任务列表重新打开。')
-      setLoading(false)
-      return () => { cancelled = true }
-    }
     api.getOrCreateDraft(classId).then((loaded) => {
       if (cancelled) return
       if (taskIdFromName(loaded.name) !== taskId) {
@@ -70,7 +69,7 @@ export default function DraftEditorPage() {
       if (!cancelled) setPageError(errorMessage(caught))
     }).finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [classId, taskId])
+  }, [classId, taskId, validAddress])
 
   const persistLatest = useCallback(async () => {
     if (!task || !savedRef.current) return
@@ -127,7 +126,7 @@ export default function DraftEditorPage() {
     try {
       await persistLatest()
       const published = await api.publish(classId, taskId)
-      navigate(`/classes/${classId}/tasks/${taskIdFromName(published.name)}/edit`, { replace: true })
+      navigate(tasks.edit(taskIdFromName(published.name)), { replace: true })
     } catch (caught) {
       setPageError(errorMessage(caught))
     } finally {
@@ -136,12 +135,15 @@ export default function DraftEditorPage() {
     }
   }
 
+  if (!validAddress || (pageError && !task)) return <main className="page-content">
+    <ErrorPanel message={validAddress ? pageError : '草稿地址无效，请从班级任务列表重新打开。'}
+      onRetry={() => navigate(tasks.list)} retryLabel="返回任务列表" />
+  </main>
   if (loading) return <main className="page-content"><LoadingScreen label="正在打开草稿" /></main>
-  if (pageError && !task) return <main className="page-content"><ErrorPanel message={pageError} onRetry={() => navigate(`/classes/${classId}`)} retryLabel="返回任务列表" /></main>
 
   return (
     <main className="editor-page">
-      <div className="breadcrumbs"><Link to={`/classes/${classId}`}>班级任务</Link><span>/</span><span>编辑草稿</span></div>
+      <div className="breadcrumbs"><Link to={tasks.list}>班级任务</Link><span>/</span><span>编辑草稿</span></div>
       <div className="editor-heading">
         <div><h1>编辑阅读任务</h1><p>内容自动保存。标题和正文补齐后即可发布。</p></div>
         <div className="editor-actions"><SaveIndicator saving={saving} error={saveError} dirty={isDirty} /><Button type="primary" onClick={() => setPublishOpen(true)} disabled={publishing || !fields.title.trim() || !fields.content.trim()}>发布任务 <span aria-hidden="true">→</span></Button></div>

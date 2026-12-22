@@ -23,7 +23,8 @@ async function checkLayout(page) {
     }
     const actions = [...document.querySelectorAll(
       '.class-summary > *, .class-heading button, .ant-modal-footer button, .stats-block [aria-pressed], ' +
-      '.class-members form button[type=submit], .class-members .ant-input-affix-wrapper, .member-list button',
+      '.class-members form button[type=submit], .class-members .ant-input-affix-wrapper, .member-list button, ' +
+      '.task-search button[type=submit], .task-search .ant-input-affix-wrapper',
     )].filter(el => el.clientWidth)
     for (const [index, button] of actions.entries()) {
       const a = button.getBoundingClientRect()
@@ -156,6 +157,126 @@ test('班级累计数、学生退班与教师删班（模拟接口）', async t 
     assert.deepEqual(requests, [['DELETE', '/v1/classes/12', null]])
     await page.keyboard.press('Escape')
     await dialog.waitFor({ state: 'hidden' })
+  })
+
+  await t.test('按标题搜索并从任务、统计、编辑和草稿返回原列表', async t => {
+    const base = origin + '/v1/classes/12/readingTasks'
+    const keyword = '第 1 课 A+B & 50%_'
+    const title = keyword + ' 阅读训练'.repeat(5)
+    const task = {
+      name: 'classes/12/readingTasks/7', title, publishTime: '2026-12-20T08:00:00Z',
+      content: 'Story', requirements: null,
+    }
+    const gate = Promise.withResolvers()
+    let failed = true
+    t.after(() => page.unroute(base + '**'))
+    await page.route(base + '**', async route => {
+      const { pathname, searchParams } = new URL(route.request().url())
+      if (pathname.endsWith('/studentStats')) {
+        const current = Number(searchParams.get('page'))
+        return route.fulfill({ json: {
+          page: current, totalPages: 2, summary: {
+            memberCount: 11, recordedCount: 0, leftCount: 0, readingDurationSeconds: 0, lookupCount: 0, newSenseCount: 0,
+          },
+          studentStats: [{ studentId: current, nickname: '学生' + current, hasLeftClass: false,
+            readingDurationSeconds: 0, lookupCount: 0, newSenseCount: 0 }],
+        } })
+      }
+      if (pathname.endsWith(':getOrCreateDraft')) return route.fulfill({ json: { ...task, status: 'draft' } })
+      if (pathname.endsWith('/7')) return route.fulfill({ json: task })
+      const q = searchParams.get('q')
+      const current = Number(searchParams.get('page'))
+      if (q === keyword && failed) {
+        await gate.promise
+        return route.fulfill({ status: 503, json: { detail: { message: '查询暂不可用' } } })
+      }
+      const found = !q || q === keyword
+      return route.fulfill({ json: {
+        page: current, totalPages: found ? 2 : 0,
+        readingTasks: !found || current > 2 ? [] : [{ ...task, title: current === 1 ? '第一篇 ' + keyword : title }],
+        ...(user.role === 1 && { myClassNewSenseCount: 5 }),
+      } })
+    })
+    const input = page.getByRole('textbox', { name: '任务标题' })
+    const link = name => page.getByRole('link', { name, exact: true })
+    const list = origin + '/classes/12'
+    const second = list + '?' + new URLSearchParams({ page: '2', q: keyword })
+    const next = page.locator('.ant-pagination-item-2').getByRole('button')
+    async function checkReturn() {
+      await link(title).waitFor()
+      assert.equal(await input.inputValue(), keyword)
+      assert.equal(page.url(), second)
+    }
+
+    user = { id: 1, role: 2 }
+    await page.goto(list + '?page=2')
+    await input.fill('  ' + keyword + '  ')
+    await input.press('Enter')
+    await page.getByText('正在读取班级任务').waitFor()
+    gate.resolve()
+    await page.getByText('查询暂不可用').waitFor()
+    failed = false
+    await button('重试').press('Enter')
+    await link('第一篇 ' + keyword).waitFor()
+    await next.press('Enter')
+    await checkReturn()
+    await checkLayout(page)
+    await link('查看统计').press('Enter')
+    await page.getByText('学生1', { exact: true }).waitFor()
+    await next.press('Enter')
+    await page.getByText('学生2').waitFor()
+    await button('无记录 11').press('Enter')
+    await page.getByText('学生1').waitFor()
+    await page.reload()
+    await page.getByRole('link', { name: /编辑任务/ }).click()
+    await page.getByRole('link', { name: /查看学生统计/ }).click()
+    await link('班级任务').click()
+    await checkReturn()
+    await link(title).click()
+    await link('班级任务').press('Enter')
+    await checkReturn()
+    await page.getByRole('button', { name: /布置阅读任务/ }).click()
+    await link('班级任务').click()
+    await checkReturn()
+    await page.goto(list + '/draft?task=bad&listPage=2&q=' + encodeURIComponent(keyword))
+    await button('返回任务列表').press('Enter')
+    await checkReturn()
+    await input.fill('无匹配')
+    await button('搜索任务').click()
+    await page.getByText('没有匹配的任务').waitFor()
+    await button('查看全部任务').press('Enter')
+    await link('第一篇 ' + keyword).waitFor()
+    assert.equal(await input.inputValue(), '')
+
+    user = { id: 2, role: 1 }
+    await page.goto(second)
+    await checkReturn()
+    await page.getByText('我在本班累计新增 5 个释义').waitFor()
+    await checkLayout(page)
+    await link(title).press('Enter')
+    await page.getByRole('link', { name: /返回任务列表/ }).waitFor()
+    await page.reload()
+    await page.getByRole('link', { name: /返回任务列表/ }).press('Enter')
+    await checkReturn()
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 640 })
+      await checkLayout(page)
+      await input.fill('没有结果')
+      await input.press('Enter')
+      await page.getByText('没有匹配的任务').waitFor()
+      await checkLayout(page)
+      await input.fill(keyword)
+      await button('搜索任务').click()
+      await next.press('Enter')
+      await checkReturn()
+    }
+    await page.goto(list + '?page=3&q=Read')
+    await page.getByText('当前页没有任务').waitFor()
+    await button('返回第一页').click()
+    await page.getByText('没有匹配的任务').waitFor()
+    assert.equal(await input.inputValue(), 'Read')
+    await page.setViewportSize({ width: 1440, height: 900 })
+    user = { id: 1, role: 2 }
   })
 
   await t.test('任务汇总独立于筛选和翻页，支持键盘、重试、空名单及窄屏', async t => {

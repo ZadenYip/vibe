@@ -50,11 +50,13 @@ class ReadingTaskQuerySvc:
         if not allowed:
             raise ClassNotFoundError
 
-    async def list_tasks(self, *, class_id: int, user: UserSession, page: int) -> TaskPage:
+    async def list_tasks(
+        self, *, class_id: int, user: UserSession, page: int, query: str
+    ) -> TaskPage:
         await self._require_access(class_id, user)
         student_id = user.user_id if user.role == Role.STUDENT else None
         rows, total_pages = await self._repo.list_published(
-            class_id=class_id, student_id=student_id, page=page
+            class_id=class_id, student_id=student_id, page=page, query=query
         )
         items = []
         for task, stat in rows:

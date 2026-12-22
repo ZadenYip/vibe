@@ -1,6 +1,7 @@
 import { Button } from 'antd'
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams, useBlocker } from 'react-router-dom'
+import { Link, useNavigate, useParams, useBlocker, useSearchParams } from 'react-router-dom'
+import { taskListLocation } from './taskListLocation'
 import { api, errorMessage, formatDate, type ReadingTask, type TaskDraft } from '../../services/api'
 import { ErrorPanel, LoadingScreen, Notice, SaveIndicator } from '../../components/common/ui'
 import { DraftFieldsForm } from '../../components/reading-tasks/TaskEditorFields'
@@ -9,6 +10,8 @@ import { toDraftFields, type DraftFields } from './types'
 export default function PublishedEditorPage() {
   const { classId: classIdParam, taskId: taskIdParam } = useParams()
   const classId = Number(classIdParam)
+  const [params] = useSearchParams()
+  const tasks = taskListLocation(classId, params, 'listPage')
   const taskId = Number(taskIdParam)
   const navigate = useNavigate()
   const [loaded, setLoaded] = useState<ReadingTask | null>(null)
@@ -66,15 +69,15 @@ export default function PublishedEditorPage() {
   }
 
   if (loading) return <main className="page-content"><LoadingScreen label="正在读取已发布任务" /></main>
-  if (error && !loaded) return <main className="page-content"><ErrorPanel message={error} onRetry={() => navigate(`/classes/${classId}`)} retryLabel="返回任务列表" /></main>
+  if (error && !loaded) return <main className="page-content"><ErrorPanel message={error} onRetry={() => navigate(tasks.list)} retryLabel="返回任务列表" /></main>
 
   return (
     <main className="editor-page">
-      <div className="breadcrumbs"><Link to={`/classes/${classId}`}>班级任务</Link><span>/</span><span>已发布任务</span></div>
+      <div className="breadcrumbs"><Link to={tasks.list}>班级任务</Link><span>/</span><span>已发布任务</span></div>
       <div className="editor-heading"><div><h1>编辑已发布任务</h1><p>只会提交有改动的字段，已有学生统计会保留。</p></div><div className="editor-actions"><SaveIndicator saving={busy} error={error} dirty={dirty} /><Button type="primary" onClick={() => void save()} disabled={busy || !dirty}>{busy ? '正在保存…' : '保存修改'}</Button></div></div>
       {error && <Notice tone="error">{error}</Notice>}
       <DraftFieldsForm fields={fields} updateField={(key, value) => setFields((current) => ({ ...current, [key]: value }))} />
-      <div className="editor-bottom"><span>首次发布于 {loaded?.publishTime ? formatDate(loaded.publishTime) : '—'}</span><Link className="text-button" to={`/classes/${classId}/tasks/${taskId}/stats`}>查看学生统计 →</Link></div>
+      <div className="editor-bottom"><span>首次发布于 {loaded?.publishTime ? formatDate(loaded.publishTime) : '—'}</span><Link className="text-button" to={tasks.stats(taskId)}>查看学生统计 →</Link></div>
     </main>
   )
 }

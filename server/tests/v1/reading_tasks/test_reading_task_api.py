@@ -80,6 +80,55 @@ async def test_teacher_lifecycle_and_student_access(backend):
     assert response.json()["detail"]["code"] == "READING_TASK_NOT_FOUND"
 
 
+async def test_title_search_is_scoped_literal_and_paginated(backend):
+    client = backend.client
+    student, student_cookie = await register(client, "student", 1)
+    teacher, owner_cookie = await register(client, "owner", 2)
+    async with backend.engine.begin() as db:
+        await db.execute(text("""
+            INSERT INTO classes(id,owner,name) VALUES (1,:owner,'Reading'),(2,:owner,'Other')
+        """), {"owner": teacher})
+        await db.execute(text("INSERT INTO class_members(class_id,user_id) VALUES (1,:uid)"),
+                         {"uid": student})
+        await db.execute(text("""
+            INSERT INTO articles(id,uploaded_by,uploaded_in_class_id,content)
+            SELECT n,:owner,CASE WHEN n=13 THEN 2 ELSE 1 END,'Read the article'
+            FROM generate_series(1,14) n
+        """), {"owner": teacher})
+        await db.execute(text("""
+            INSERT INTO reading_tasks(id,class_id,article_id,created_by,status,title,published_by,published_at)
+            SELECT id,uploaded_in_class_id,id,:owner,'published',
+                   CASE WHEN id=12 THEN 'Other' WHEN id=1 THEN 'Read 50%_A+B' ELSE 'Reading ' || id END,
+                   :owner,now()
+            FROM articles WHERE id < 14
+        """), {"owner": teacher})
+        await db.execute(text("""
+            INSERT INTO reading_tasks(id,class_id,article_id,created_by,status,title)
+            VALUES (14,1,14,:owner,'draft','Reading Draft')
+        """), {"owner": teacher})
+
+    url = "/v1/classes/1/readingTasks"
+    for cookie in (owner_cookie, student_cookie):
+        client.cookies.clear()
+        client.cookies.set(SESSION_COOKIE_NAME, cookie)
+        first = (await client.get(url, params={"q": "  rEAd "})).json()
+        assert first["totalPages"] == 2
+        assert [row["title"] for row in first["readingTasks"]] == [
+            f"Reading {n}" for n in range(11, 1, -1)
+        ]
+        second = (await client.get(url, params={"q": "read", "page": 2})).json()
+        assert [row["title"] for row in second["readingTasks"]] == ["Read 50%_A+B"]
+        assert ("myStats" in second["readingTasks"][0]) == (cookie == student_cookie)
+        for term in ("%", "_", "50%_A+B"):
+            matches = (await client.get(url, params={"q": term})).json()
+            assert matches["readingTasks"] == second["readingTasks"]
+        for term in ("article", "Draft", "Reading 13"):
+            assert (await client.get(url, params={"q": term})).json()["readingTasks"] == []
+        assert (await client.get(url, params={"q": "  "})).json() == (await client.get(url)).json()
+        assert (await client.get(url, params={"q": "x" * 51})).status_code == 422
+    assert (await client.get("/v1/classes/2/readingTasks?q=Reading")).status_code == 404
+
+
 async def test_stats_summary_and_filters_use_current_members_across_pages(backend):
     client = backend.client
     student, student_cookie = await register(client, "reader", 1)

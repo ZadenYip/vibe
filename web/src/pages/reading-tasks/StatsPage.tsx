@@ -8,6 +8,7 @@ import {
 } from '../../services/api'
 import { ErrorPanel, LoadingInline, Pagination } from '../../components/common/ui'
 import './stats.css'
+import { taskListLocation } from './taskListLocation'
 
 function Summary({ data }: { data: StatsSummary }) {
   return <Card title={<h2>在班学生汇总</h2>} size="small">
@@ -64,6 +65,7 @@ export default function StatsPage() {
   const classId = Number(classIdParam)
   const taskId = Number(taskIdParam)
   const [params, setParams] = useSearchParams()
+  const tasks = taskListLocation(classId, params, 'listPage')
   const rawPage = Number(params.get('page'))
   const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1
   const group = groups.find(value => value === params.get('group')) ?? 'all'
@@ -92,19 +94,22 @@ export default function StatsPage() {
   }, [classId, taskId, page, group, requestKey, taskKey])
 
   function show(next: StatsGroup, nextPage = 1) {
-    setParams({ page: String(nextPage), group: next })
+    const search = new URLSearchParams(tasks.origin)
+    search.set('page', String(nextPage))
+    search.set('group', next)
+    setParams(search)
   }
   const summary = result?.summary
   const counts = summary && {
     all: summary.memberCount + summary.leftCount, recorded: summary.recordedCount,
     unrecorded: summary.memberCount - summary.recordedCount, left: summary.leftCount,
   }
-  const editPath = `/classes/${classId}/tasks/${taskId}/edit`
+  const editPath = tasks.edit(taskId)
 
   return (
     <div className="page-content roster-page">
       <div className="breadcrumbs">
-        <Link to={`/classes/${classId}`}>班级任务</Link><span>/</span>
+        <Link to={tasks.list}>班级任务</Link><span>/</span>
         <Link to={editPath}>{task?.title || '任务'}</Link><span>/</span><span>学生统计</span>
       </div>
       <div className="page-heading">

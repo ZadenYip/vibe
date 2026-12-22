@@ -74,10 +74,14 @@ class ReadingTaskRepo:
             )
         )).one_or_none()
 
-    async def list_published(self, *, class_id: int, student_id: int | None, page: int):
+    async def list_published(
+        self, *, class_id: int, student_id: int | None, page: int, query: str
+    ):
         conditions = (
             col(ReadingTask.class_id) == class_id, col(ReadingTask.status) == "published"
         )
+        if query:
+            conditions += (col(ReadingTask.title).icontains(query, autoescape=True),)
         count = (await self._session.exec(
             select(func.count()).select_from(ReadingTask).where(*conditions)
         )).one()

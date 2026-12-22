@@ -104,6 +104,7 @@
 
 ### 任务列表与教师统计
 
+- 师生可用 `GET /v1/classes/{class_id}/readingTasks?page=1&q=river` 搜索本班已发布任务。可选的 `q` 最长 50 个字符，超过返回 422。去掉首尾空白后按标题做不区分大小写的子串匹配，百分号和下划线按字面匹配。省略或全为空白时返回全部。先筛选再排序和分页，`totalPages` 按匹配条数计算。搜索不影响学生的班级累计数。
 - 班级列表返回 `readingTasks`、`page` 和 `totalPages`。仅列出本班已发布任务，按发布时间降序，同一时间按任务 ID 降序。每项包含 `name`、`title`、`publishTime`。仅学生响应另含本人的 `myStats`，其中 `readingDurationSeconds`、`lookupCount`、`newSenseCount` 均为非负整数，无记录时三项均为 `0`。
 - 学生任务列表顶层的 `myClassNewSenseCount` 是本人首次从本班任务加入学习的义项总数。按学习卡的 `source_task_id` 关联来源任务统计，跨任务、跨班重复加入只归首次来源，同词不同义分别计数。无记录返回 `0`，翻页或请求超出范围的页码时总数不变。退班后无法访问，重入后保留原累计数。教师响应省略此字段。
 - 教师统计返回 `summary`、`studentStats`、`page` 和 `totalPages`。每行包含数字 `studentId`（行标识）、昵称 `nickname`、布尔值 `hasLeftClass`，以及上述三项统计字段。默认先列全部在班成员，无记录者补零，再列有该任务统计记录的退班学生，两组各按学生 ID 升序。列表、详情和统计查询均为只读。

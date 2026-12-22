@@ -15,8 +15,9 @@ PageQuery = Annotated[str, Query(pattern=r"^[0-9]*[1-9][0-9]*$", max_length=100)
 async def list_tasks(
     class_id: ResourceId, user: CurrentUser, service: ReadingTaskQuerySvcDep,
     page: PageQuery = "1",
+    q: Annotated[str, Query(max_length=50)] = "",
 ) -> TaskPage:
-    return await service.list_tasks(class_id=class_id, user=user, page=int(page))
+    return await service.list_tasks(class_id=class_id, user=user, page=int(page), query=q.strip())
 
 
 @router.get("/{task_id}")

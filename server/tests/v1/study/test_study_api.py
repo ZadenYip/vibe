@@ -194,6 +194,8 @@ async def test_class_sense_count_follows_first_source_across_pages_and_classes(b
         assert len(result["readingTasks"]) == size
         assert sum(task["myStats"]["newSenseCount"] for task in result["readingTasks"]) == on_page
     assert (await client.get(second)).json()["myClassNewSenseCount"] == 0
+    no_match = (await client.get(first, params={"q": "missing"})).json()
+    assert no_match == {"readingTasks": [], "totalPages": 0, "page": 1, "myClassNewSenseCount": 1}
     assert (await client.post(f"{second}/12:addToLearning", json={"defId": 2})).status_code == 204
     assert (await client.get(second)).json()["myClassNewSenseCount"] == 1
     assert (await client.get(first)).json()["myClassNewSenseCount"] == 1

@@ -185,8 +185,8 @@ export const api = {
     request<void>(`/classes/${classId}:leave`, 'POST', undefined, 15_000),
   deleteClass: (classId: number) =>
     request<void>(`/classes/${classId}`, 'DELETE', undefined, 15_000),
-  tasks: (classId: number, page: number) =>
-    request<TaskPage>(`/classes/${classId}/readingTasks?page=${page}`),
+  tasks: (classId: number, params: URLSearchParams) =>
+    request<TaskPage>(`/classes/${classId}/readingTasks?${params}`, 'GET', undefined, 15_000),
   getOrCreateDraft: (classId: number) =>
     request<TaskDraft>(`/classes/${classId}/readingTasks:getOrCreateDraft`, 'POST'),
   saveDraft: (classId: number, taskId: number, draft: Pick<TaskDraft, 'title' | 'requirements' | 'content'>) =>

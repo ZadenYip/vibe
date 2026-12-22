@@ -5,6 +5,7 @@ import { api, ApiError, errorMessage, formatDate, type ReadingTask } from '../..
 import { ErrorPanel, LoadingInline, Notice } from '../../components/common/ui'
 import { useAuth } from '../auth/AuthContext'
 import DictionaryText from './DictionaryText'
+import { taskListLocation } from './taskListLocation'
 import './ReaderPage.css'
 
 export default function ReaderPage() {
@@ -110,7 +111,7 @@ function Reader({ classId, taskId }: { classId: number; taskId: number }) {
   </section>
   return <main className="page-content reader">
     <div className="reader-tools">
-      <Link to={`/classes/${classId}?page=${Number(params.get('page')) || 1}`}>← 返回任务列表</Link>
+      <Link to={taskListLocation(classId, params, 'page').list}>← 返回任务列表</Link>
       {task && <time dateTime={task.publishTime}>发布于 {formatDate(task.publishTime)}</time>}
     </div>
     {error && <ErrorPanel message={error} retryLabel={stopped ? '刷新页面' : '重试'} onRetry={() => {
