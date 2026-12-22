@@ -7,6 +7,7 @@ from starlette.concurrency import run_in_threadpool
 
 from v1.auth.bcrypt import hash_password, verify_password
 from v1.auth.error.errors import SessionIdCollisionError
+from v1.auth.models import UserProfile
 from v1.auth.repo import UserRepo
 from v1.auth.roles import Role
 from v1.auth.session import SESSION_TTL_SECONDS, UserSession
@@ -33,6 +34,12 @@ class UserService:
         )
         session_id = await self.create_login_session(user_id=user_id, role=role)
         return user_id, session_id
+
+    async def get_profile(self, user: UserSession) -> UserProfile | None:
+        return await self._repo.get_profile(user_id=user.user_id)
+
+    async def update_nickname(self, user: UserSession, nickname: str) -> UserProfile | None:
+        return await self._repo.update_nickname(user_id=user.user_id, nickname=nickname)
 
     async def authenticate(self, *, log_id: str, password: str) -> UserSession | None:
         auth_data = await self._repo.get_auth_data(log_id=log_id)

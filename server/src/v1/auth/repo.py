@@ -1,12 +1,13 @@
 import logging
 
+from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import select
+from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from infra.pg.exception import is_unique_constraint_violation
 from v1.auth.error.errors import LoginIdAlreadyExistsError, UserNotFoundError
-from v1.auth.models import User
+from v1.auth.models import User, UserProfile
 from v1.auth.roles import Role
 
 logger = logging.getLogger(__name__)
@@ -39,6 +40,24 @@ class UserRepo:
 
         logger.info("User registration transaction committed; user_id=%s", user_id)
         return user_id
+
+    async def get_profile(self, *, user_id: int) -> UserProfile | None:
+        result = await self._session.exec(
+            select(User.id, User.login_id, User.role, User.nickname).where(User.id == user_id)
+        )
+        row = result.mappings().one_or_none()
+        return UserProfile.model_validate(row) if row else None
+
+    async def update_nickname(self, *, user_id: int, nickname: str) -> UserProfile | None:
+        async with self._session.begin():
+            result = await self._session.exec(
+                update(User)
+                .where(col(User.id) == user_id)
+                .values(nickname=nickname)
+                .returning(col(User.id), col(User.login_id), col(User.role), col(User.nickname))
+            )
+            row = result.mappings().one_or_none()
+            return UserProfile.model_validate(row) if row else None
 
     async def get_auth_data(self, *, log_id: str) -> tuple[int, str, Role] | None:
         async with self._session.begin():

@@ -354,6 +354,9 @@ async def test_leave_preserves_review_and_rejoin_restores_stats(backend, student
     assert before_page["myClassNewSenseCount"] == 1
     before = before_page["readingTasks"][0]["myStats"]
     assert before["lookupCount"] == before["newSenseCount"] == 1
+    renamed = await client.patch("/v1/auth/profile", json={"nickname": "阅读小组长"})
+    assert renamed.status_code == 200
+    assert (await client.get(base)).json() == before_page
     if action == "remove":
         client.cookies.set(SESSION_COOKIE_NAME, "reading-owner")
         left = await client.delete(f"/v1/classes/1/members/{student}")
@@ -370,6 +373,7 @@ async def test_leave_preserves_review_and_rejoin_restores_stats(backend, student
     stats = (await client.get(f"{base}/1/studentStats")).json()["studentStats"]
     assert len(stats) == 1
     assert stats[0]["studentId"] == student and stats[0]["hasLeftClass"] is True
+    assert stats[0]["nickname"] == "阅读小组长"
     assert stats[0]["lookupCount"] == stats[0]["newSenseCount"] == 1
 
     client.cookies.set(SESSION_COOKIE_NAME, student_session)

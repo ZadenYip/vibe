@@ -8,6 +8,13 @@ from sqlmodel import Field, SQLModel
 from v1.auth.roles import Role
 
 
+class UserProfile(SQLModel):
+    id: int
+    login_id: str
+    role: Role
+    nickname: str
+
+
 class User(SQLModel, table=True):
     __tablename__: ClassVar[str] = "users"
 

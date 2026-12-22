@@ -18,7 +18,7 @@ async function checkLayout(page) {
   const issues = await page.evaluate(() => {
     const errors = []
     if (document.documentElement.scrollWidth > innerWidth) errors.push('页面横向溢出')
-    for (const el of document.querySelectorAll('main *, [role=dialog] *')) {
+    for (const el of document.querySelectorAll('header .profile-button, main *, [role=dialog] *')) {
       if (!el.clientWidth || ![...el.childNodes].some(n => n.nodeType === 3 && n.data.trim())) continue
       const rect = el.getBoundingClientRect()
       if (parseFloat(getComputedStyle(el).fontSize) < 12 || rect.left < 0 || rect.right > innerWidth) {
@@ -28,12 +28,12 @@ async function checkLayout(page) {
     const actions = [...document.querySelectorAll(
       '.class-summary > *, .class-heading button, .ant-modal-footer button, .stats-block [aria-pressed], ' +
       '.class-members form button[type=submit], .class-members .ant-input-affix-wrapper, .member-list button, ' +
-      '.task-search button[type=submit], .task-search .ant-input-affix-wrapper',
+      '.task-search button[type=submit], .task-search .ant-input-affix-wrapper, .workspace-bar > a, .profile-button',
     )].filter(el => el.clientWidth)
     for (const [index, button] of actions.entries()) {
       const a = button.getBoundingClientRect()
       for (const other of actions.slice(index + 1)) {
-        if (button.closest('main, [role=dialog]') !== other.closest('main, [role=dialog]')) continue
+        if (button.closest('header, main, [role=dialog]') !== other.closest('header, main, [role=dialog]')) continue
         const b = other.getBoundingClientRect()
         if (Math.max(a.left - b.right, b.left - a.right, a.top - b.bottom, b.top - a.bottom) < 4) {
           errors.push(button.textContent + ' 紧贴 ' + other.textContent)
@@ -45,7 +45,7 @@ async function checkLayout(page) {
   assert.deepEqual(issues, [])
 }
 
-test('班级累计数、学生退班与教师删班（模拟接口）', async t => {
+test('个人资料、班级管理与阅读任务（模拟接口）', async t => {
   const browser = await chromium.launch()
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
@@ -93,6 +93,103 @@ test('班级累计数、学生退班与教师删班（模拟接口）', async t 
     await page.getByText('暂无已发布任务').waitFor()
     assert.equal(await page.getByText('我在本班累计新增 0 个释义').count(), user.role === 1 ? 1 : 0)
   }
+
+  await t.test('个人资料支持师生修改昵称、键盘取消、错误重试和窄屏操作', async t => {
+    const url = origin + '/v1/auth/profile'
+    const read = Promise.withResolvers()
+    const save = Promise.withResolvers()
+    const changes = []
+    let failed = true
+    let expired = false
+    let nickname = 'teacher01'
+    const loginId = 'teacher01'
+    const input = dialog.getByRole('textbox', { name: '昵称' })
+    const open = button('个人资料')
+    const submit = button('保存昵称')
+    t.after(() => page.unroute(url))
+    await page.route(url, async route => {
+      const req = route.request()
+      if (expired) return route.fulfill({ status: 401, json: {} })
+      if (req.method() === 'GET' && failed) {
+        await read.promise
+        return route.fulfill({ status: 503, json: { detail: { message: '资料加载失败' } } })
+      }
+      if (req.method() === 'PATCH') {
+        const body = req.postDataJSON()
+        changes.push(body)
+        if (changes.length === 1) {
+          return route.fulfill({ status: 503, json: { detail: { message: '暂时无法保存' } } })
+        }
+        await save.promise
+        nickname = body.nickname
+      }
+      return route.fulfill({ json: { ...user, login_id: user.role === 1 ? 'student01' : loginId, nickname } })
+    })
+    await openClass()
+    await open.press('Enter')
+    await dialog.getByText('正在读取个人资料').waitFor()
+    read.resolve()
+    await dialog.getByText('资料加载失败').waitFor()
+    failed = false
+    await button('重试').press('Enter')
+    await dialog.getByText(loginId).waitFor()
+    await dialog.getByText('教师', { exact: true }).waitFor()
+    assert.equal(await input.inputValue(), loginId)
+    assert.ok(await submit.isDisabled())
+    await checkLayout(page)
+    await input.fill('   ')
+    await dialog.getByText('请输入昵称。').waitFor()
+    assert.ok(await submit.isDisabled())
+    await input.fill('长'.repeat(17))
+    await dialog.getByText('昵称不能超过 16 个字符。').waitFor()
+    assert.ok(await submit.isDisabled())
+    await input.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    assert.deepEqual(changes, [])
+    await open.click()
+    assert.equal(await input.inputValue(), loginId)
+    const name = '阅读 📚'.repeat(4)
+    await input.fill('   ' + name + '　')
+    await input.press('Enter')
+    await dialog.getByText('暂时无法保存').waitFor()
+    assert.equal((await input.inputValue()).trim(), name)
+    assert.ok(await submit.isEnabled())
+    await submit.press('Enter')
+    await dialog.locator('.ant-btn-loading').waitFor()
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Escape')
+    assert.ok(await input.isDisabled())
+    assert.ok(await button('取消').isDisabled())
+    save.resolve()
+    await dialog.waitFor({ state: 'hidden' })
+    assert.deepEqual(changes, [{ nickname: name }, { nickname: name }])
+    assert.equal(page.url(), origin + '/classes/12')
+    await open.click()
+    assert.equal(await input.inputValue(), name)
+    await button('取消').click()
+    await dialog.waitFor({ state: 'hidden' })
+
+    user = { id: 2, role: 1 }
+    nickname = 'student01'
+    await openClass()
+    for (const width of [1440, 390, 320]) {
+      await page.setViewportSize({ width, height: width === 1440 ? 900 : 640 })
+      await open.click()
+      await dialog.getByText('学生', { exact: true }).waitFor()
+      await dialog.getByText('student01').waitFor()
+      assert.equal(await input.inputValue(), nickname)
+      await checkLayout(page)
+      await input.fill('阅读组员' + width)
+      await submit.click()
+      await dialog.waitFor({ state: 'hidden' })
+      assert.equal(nickname, '阅读组员' + width)
+    }
+    expired = true
+    await open.click()
+    await page.waitForURL(origin + '/login')
+    await page.setViewportSize({ width: 1440, height: 900 })
+    user = { id: 1, role: 2 }
+  })
 
   await t.test('教师不能退班，学生可以用键盘打开和取消', async () => {
     await openClass()

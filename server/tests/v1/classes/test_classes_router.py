@@ -30,11 +30,13 @@ async def test_teacher_manages_only_current_members_of_owned_class(backend: Back
         assert (await client.post("/v1/classes:join", json={
             "invite_code": code, "passphrase": "abc"
         })).json() is True
-    second, _ = await register(backend, login_id="betty", role=1)
+    second, second_session = await register(backend, login_id="betty", role=1)
     join = {"invite_code": codes[0], "passphrase": "abc"}
     assert (await client.post("/v1/classes:join", json=join)).json() is True
-    async with backend.engine.begin() as db:
-        await db.execute(text("UPDATE users SET nickname='小明' WHERE role=1"))
+    for account in (session, second_session):
+        client.cookies.set(SESSION_COOKIE_NAME, account)
+        renamed = await client.patch("/v1/auth/profile", json={"nickname": "小明"})
+        assert renamed.status_code == 200
 
     target = f"{roster}/{first}"
 

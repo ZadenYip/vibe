@@ -5,6 +5,7 @@ import { createBrowserRouter, Link, useLocation, Outlet, RouterProvider } from '
 import { AuthProvider, useAuth } from './pages/auth/AuthContext'
 import AuthGate from './pages/auth/AuthGate'
 import LoginPage from './pages/auth/LoginPage'
+import ProfileButton from './pages/auth/ProfileButton'
 import './App.css'
 
 function App() { return <AuthProvider><RouterProvider router={router} /></AuthProvider> }
@@ -24,6 +25,7 @@ function AppFrame() {
           ]}
         />
         <Tag color="blue">{student ? '学生阅读' : '教师工作台'}</Tag>
+        <ProfileButton />
         <Link to="/logout"><LogoutOutlined /> 退出登录</Link>
       </Layout.Header>
       <Layout.Content className="workspace-content"><Outlet /></Layout.Content>

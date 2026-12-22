@@ -28,6 +28,8 @@
 }
 
 .brand .anticon { color: var(--ant-color-primary); font-size: 26px; }
+.workspace-bar .profile-button { padding-inline: 4px; }
+.profile-fields { padding-top: 12px; overflow-wrap: anywhere; }
 .workspace-content { min-width: 0; }
 
 .page-content, .editor-page {
@@ -150,4 +152,8 @@
   .page-content, .editor-page { padding-top: 20px; }
   .editor-main, .task-list { padding-inline: 16px; }
   h1 { font-size: 22px; }
+}
+
+@media (max-width: 480px) {
+  .workspace-bar .profile-icon { display: none; }
 }

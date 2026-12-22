@@ -2,10 +2,11 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from langchain_protocol import ErrorResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from infra.redis import RedisDep
 from v1.auth.deps import UserServiceDep
 from v1.auth.error.errors import LoginIdAlreadyExistsError
+from v1.auth.models import UserProfile
 from v1.auth.roles import Role
 from v1.auth.session import (
     SESSION_COOKIE_NAME,
@@ -162,6 +163,37 @@ class CurrentUserRead(BaseModel):
 async def me(user: CurrentUser, response: Response) -> CurrentUserRead:
     response.headers["Cache-Control"] = "no-store"
     return CurrentUserRead(id=user.user_id, role=user.role)
+
+
+class ProfilePatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    nickname: Annotated[str, StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=16, pattern=r"^[^\p{Cc}\p{Zl}\p{Zp}]+$"
+    )]
+
+
+def _profile_response(profile: UserProfile | None, response: Response) -> UserProfile:
+    if profile is None:
+        raise HTTPException(
+            status_code=401, detail={"code": "UNAUTHENTICATED", "message": "登录会话已失效"}
+        )
+    response.headers["Cache-Control"] = "no-store"
+    return profile
+
+
+@router.get("/profile")
+async def get_profile(
+    user: CurrentUser, user_service: UserServiceDep, response: Response
+) -> UserProfile:
+    return _profile_response(await user_service.get_profile(user), response)
+
+
+@router.patch("/profile")
+async def update_profile(
+    req: ProfilePatch, user: CurrentUser, user_service: UserServiceDep, response: Response
+) -> UserProfile:
+    return _profile_response(await user_service.update_nickname(user, req.nickname), response)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)

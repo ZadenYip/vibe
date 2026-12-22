@@ -37,6 +37,7 @@ export type MemberPage = {
   total_pages: number
 }
 export type CurrentUser = { id: number; role: number }
+export type UserProfile = CurrentUser & { login_id: string; nickname: string }
 export type ClassRoom = {
   id: number
   name: string
@@ -162,6 +163,8 @@ export const api = {
   readingEvent: (classId: number, taskId: number, action: 'enter' | 'heartbeat', windowId: string) =>
     request<void>(`/classes/${classId}/readingTasks/${taskId}:${action}`, 'POST', { windowId }, 15_000),
   me: () => request<CurrentUser>('/auth/me', 'GET', undefined, 15_000),
+  profile: (signal: AbortSignal) => request<UserProfile>('/auth/profile', 'GET', undefined, 15_000, signal),
+  updateNickname: (nickname: string) => request<UserProfile>('/auth/profile', 'PATCH', { nickname }, 15_000),
   register: (logId: string, password: string, role: RegistrationRole) =>
     request<{ id: number }>('/auth/register', 'POST', { log_id: logId, password, role }, 15_000),
   login: (logId: string, password: string) =>
