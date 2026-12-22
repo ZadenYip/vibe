@@ -264,6 +264,95 @@ test('阅读原句问答（模拟接口）', async t => {
     await button('关闭').click()
   })
 
+  const prefix = (first + sentence + '\n\n').repeat(36)
+  const middle = 'We stopped on the bank of the river to watch the boats.'
+  const longText = prefix + middle + '\n\n' + prefix.trimEnd()
+  const start = Array.from(prefix).length
+  const fullTask = origin + task + '?view=FULL'
+  await page.route(fullTask, route => route.fulfill({ json: {
+    name: task.slice(4), title: 'The River', content: longText, publishTime: '2026-12-19T12:00:00Z',
+  } }))
+  lookup = undefined
+  pending = undefined
+
+  for (const width of [1440, 390, 320]) {
+    await t.test(`${width}px 长文中段直接提问和词典提问，关闭后原句留在原位`, async () => {
+      await page.setViewportSize({ width, height: width === 1440 ? 900 : 640 })
+      await page.reload()
+      await button('开始阅读').click()
+      await text.waitFor()
+      const line = await text.evaluateHandle((el, { offset, length }) => {
+        const range = new Range()
+        range.setStart(el.firstChild, offset)
+        range.setEnd(el.firstChild, offset + length)
+        window.scrollBy(0, range.getBoundingClientRect().top - innerHeight / 3)
+        return range
+      }, { offset: prefix.length, length: middle.length })
+      const position = () => line.evaluate(async range => {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        const { top, bottom } = range.getBoundingClientRect()
+        return { top, visible: top > 0 && bottom < innerHeight, sentence: range.toString() }
+      })
+      const before = await position()
+      assert.ok(before.visible && before.sentence === middle)
+      assert.ok(await page.evaluate(() => scrollY > innerHeight))
+      for (const selection of ['bank of the river', 'bank']) {
+        for (const close of ['回答后关闭', '等待中关闭', 'Esc']) {
+          const fromDictionary = selection === 'bank'
+          const count = lookups.length
+          await line.evaluate((range, selection) => {
+            const i = range.startOffset + range.toString().indexOf(selection)
+            document.getSelection().setBaseAndExtent(range.startContainer, i, range.startContainer, i + selection.length)
+          }, selection)
+          if (fromDictionary) {
+            await button('查词典').click()
+            await dictionary.getByText('河岸').waitFor()
+            await page.locator('.dictionary-popover:focus').waitFor()
+            await layout()
+          }
+          // 按可见坐标点击，避免 locator.click() 在 pointerdown 前自动滚动正文。
+          const ask = button('原句问答')
+          await ask.waitFor()
+          const box = await ask.boundingBox()
+          await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+          await modal.getByText(middle, { exact: true }).waitFor()
+          assert.deepEqual(await position(), before)
+          const question = '这里的 bank 是什么意思？'
+          await input.fill(question)
+          pending = close === '等待中关闭' ? Promise.withResolvers() : undefined
+          const sent = page.waitForRequest(origin + task + ':askSentence')
+          await input.press('Control+Enter')
+          assert.deepEqual((await sent).postDataJSON(), { start, sentence: middle, selection, question })
+          if (pending) await modal.getByText('正在回答').waitFor()
+          else await modal.getByText(answer, { exact: false }).waitFor()
+          if (close === 'Esc') await page.keyboard.press('Escape')
+          else await button('关闭问答').click()
+          await modal.waitFor({ state: 'hidden' })
+          pending?.resolve()
+          if (fromDictionary) {
+            await dictionary.getByText('河岸').waitFor()
+            assert.equal(await dictionary.locator('blockquote').textContent(), middle)
+            assert.equal(await dictionary.locator('mark').textContent(), selection)
+            assert.equal(lookups.length, count + 1)
+            await page.locator('.dictionary-popover:focus').waitFor()
+            await layout()
+          }
+          assert.deepEqual(await position(), before, selection + ' ' + close)
+          if (fromDictionary) {
+            await page.keyboard.press('Escape')
+            await dictionary.waitFor({ state: 'hidden' })
+            assert.deepEqual(await position(), before)
+          }
+        }
+      }
+      await line.dispose()
+    })
+  }
+  await page.unroute(fullTask)
+  await page.reload()
+  await button('开始阅读').click()
+  await text.waitFor()
+
   for (const width of [390, 320]) {
     await t.test(`${width}px 双词条可跳转、展开例句并单独加入原词`, async () => {
       await page.setViewportSize({ width, height: 640 })
