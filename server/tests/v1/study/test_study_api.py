@@ -294,12 +294,28 @@ async def test_exact_and_lemma_share_one_lookup_and_preserve_sense_across_articl
     assert (await client.post("/v1/study:review", json={
         "cardId": card["cardId"], "rating": 4, "durationMs": 1200,
     })).status_code == 204
+    history = f"/v1/study/cards/{card['cardId']}/reviewHistory"
+    progress = (await client.get(history)).json()
+    assert progress["reviewCount"] == 1 and progress["dueTime"]
+    assert progress["recentReviews"][0]["rating"] == 4
 
     direct = await client.post(f"{tasks}/2:lookupWord", json={"word": "run"})
     assert direct.json() == lemma and "lemmaEntry" not in lemma
-    for definition in (business, movement):
-        added = await client.post(f"{tasks}/2:addToLearning", json={"defId": definition["defId"]})
-        assert added.status_code == 204
+    add_again = f"{tasks}/2:addToLearning"
+    assert (await client.post(add_again, json={"defId": business["defId"]})).status_code == 204
+    assert (await client.get(history)).json() == progress
+    listing = (await client.get(tasks)).json()
+    assert listing["myClassNewSenseCount"] == 1
+    assert {task["title"]: task["myStats"]["newSenseCount"] for task in listing["readingTasks"]} == {
+        "Reading": 1, "Second": 0,
+    }
+    async with backend.engine.connect() as db:
+        saved = (await db.execute(text("""
+            SELECT id, source_article_id, source_task_id, due FROM learning_cards WHERE student_id=:student
+        """), {"student": student})).one()
+        assert saved == (card["cardId"], 1, 1, datetime.fromisoformat(progress["dueTime"]))
+
+    assert (await client.post(add_again, json={"defId": movement["defId"]})).status_code == 204
     async with backend.engine.connect() as db:
         cards = await db.execute(text("""
             SELECT sense_id, source_article_id, source_task_id, repetitions FROM learning_cards

@@ -8,13 +8,22 @@
 
 ### 新会话从哪里开始
 
-**2026-12-24 · 长文问答返回原位、例句生成超时重试均已通过自动化回归。** 下一项核对跨文章重复加入同一义项，再验证同词不同义分别评分。词库继续后置。
+**2026-12-24 · 已验证长文问答返回原位、例句生成超时重试和跨文章重复加入同一义项。** 下一项验证同词不同义分别评分。词库继续后置。
+
+#### 跨文章重复加入同一义项
+
+使用 1440px Chromium 读取本地构建，将页面请求经进程内 ASGI 测试客户端交给 FastAPI。使用已登录测试学生、临时 PostgreSQL 与 Redis、测试词条。操作走实际接口，未启动开发服务。截图和数据库快照仅存于本机 `tmp/`，不提交。以下记录中的 ID 和时间是本次实测值，重新运行时会变化。
+
+1. 从 College life 的 “I read law at a small college.” 选 `read` 的「攻读」义，加入学习并评分「很轻松」。再从 Life in London 的 “We both read law in London.” 加入相同义项。预期保留首次来源、卡片和评分进度。
+2. 实测两次加入均返回 204。始终只有卡片 10000，义项 2，来源文章和任务均为 1。重复加入前后到期时间均为 `2027-01-01 14:38:05.215 UTC`，评分 4 的日志仅一条。班级页累计新增 1，两篇各查词 1 次，分别新增 1、0，与数据库一致。见 `tmp/duplicate-1224.json` 和 `tmp/duplicate-1224-*.png`。
+3. [接口回归](../../server/tests/v1/study/test_study_api.py) 的 `test_exact_and_lemma_share_one_lookup_and_preserve_sense_across_articles` 另测从 `ran` 和 `run` 加入同一「经营」义。新增重复加入后的独立检查，再加入「跑」义。相关 3 项测试通过。
 
 #### 例句生成超时重试
 
 - [后端测试](../../server/tests/v1/study/test_study_api.py) `test_regeneration_timeout_then_retry_preserves_progress` 在隔离 PostgreSQL 和 Redis 中先建卡、评分并保存个人例句。模拟模型抛出 `TimeoutError` 后接口返回 503，仍读到原个人例句。用同一张卡立即重试，成功保存新例句，再读时按原评分次数轮换。两次操作后学习卡整行（含 ID 和到期时间）、唯一一条评分日志及复习记录接口结果均与操作前一致。
 - [浏览器测试](../../web/tests/study.test.mjs) 用模拟接口先测 1440px，再测 390px、320px。503 后及重试等待中仍显示三条旧例句。键盘重试成功后清除错误、显示三条新例句，未取新卡或提交评分。另测在生成中评分，从 `bank`「河岸」切到「银行」，在新卡显示后才放回旧请求，核对新卡例句和译文未被覆盖。
 - 根目录运行 `pnpm --dir web build`、`pnpm --dir web exec oxlint tests/study.test.mjs` 和 `pnpm --dir web test:study`，前端 18 个子测试及父测试共 19 项通过。在 `server` 运行 `.\.venv\Scripts\python.exe -m pytest -o addopts= -q --tb=short tests/v1/study`，59 项通过。保留大包和弃用警告。未修改业务代码，未实测真实模型超时时长。
+- 另用上述 Chromium 与 ASGI 方式串联验证新卡，只有模型返回值和超时用模拟。超时后保留「攻读」的原例句，重试成功后增加个人批次，卡片不变、没有新增评分日志。见 `tmp/timeout-1224.json` 和 `tmp/timeout-1224-*.png`。
 
 #### 长文问答返回原位
 
@@ -28,7 +37,7 @@
 
 | 状态 | 事项 |
 | --- | --- |
-| 待留证 | 开题报告第六章另两项为跨文章重复加入同一义项、同词不同义分别评分。已有实现和部分自动化覆盖，需对照界面与数据库，见[重点用例](requirements-review.md#联调与论文材料) |
+| 待留证 | 同词不同义分别评分，需对照界面与数据库，见[重点用例](requirements-review.md#联调与论文材料) |
 | 待联调 | 真实模型原句问答与按义项生成例句、前后端完整流程、[47 项手工清单](manual-acceptance.md)。模型由用户指定，手工验收留到最后统一进行 |
 | 后置 | 完整词典导入器已有，独立空库试导入和正式导入未做。「我的词库」独立页面尚未开发，属于可选扩展。演示部署暂缓 |
 | 不列为必做 | 任务书要求班级创建、加入、退出和成员管理，均已实现。任务书和修改版开题报告均未明确要求编辑班级名称或简介。暂停或删除卡片、打卡也不列入当前任务 |
@@ -37,7 +46,7 @@
 
 **新会话可直接发送**
 
-> 请读 docs/reading-tasks/handoff.md 和 docs/reading-tasks/requirements-review.md，在 feature/reading-tasks 从跨文章重复加入同一义项开始，接着核对同词不同义分别评分，词库后置。按任务书和开题报告收尾，只修复能复现的问题。每完成一项就验证、独立提交并推送到同名分支，核对远端。保留 .gitignore 改动，不做班级信息编辑，不动开发库、真实词库或本机模型配置，不做演示部署。
+> 请读 docs/reading-tasks/handoff.md 和 docs/reading-tasks/requirements-review.md，在 feature/reading-tasks 核对同词不同义分别评分，词库后置。按任务书和开题报告收尾，只修复能复现的问题。每完成一项就验证、独立提交并推送到同名分支，核对远端。保留 .gitignore 改动，不做班级信息编辑，不动开发库、真实词库或本机模型配置，不做演示部署。
 
 ## 个人资料与昵称
 
