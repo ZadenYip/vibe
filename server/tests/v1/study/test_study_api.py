@@ -367,6 +367,47 @@ async def test_lookup_to_review_preserves_selected_sense(backend, student):
         assert result.one() == (student, 1, 1, 1, 3, 1500)
 
 
+async def test_same_word_senses_have_independent_schedules_and_logs(backend, student):
+    client = backend.client
+    for sense in (2, 1):
+        response = await client.post(ADD, json={"defId": sense})
+        assert response.status_code == 204
+
+    async def snapshot():
+        async with backend.engine.connect() as db:
+            rows = await db.execute(text("SELECT * FROM learning_cards WHERE student_id=:student"),
+                                    {"student": student})
+            return {row.sense_id: row for row in rows}
+
+    cards = await snapshot()
+    assert cards.keys() == {1, 2}
+    assert cards[1].id != cards[2].id
+    for sense, definition, rating in [(2, "攻读", 4), (1, "解读", 1)]:
+        card = await current_card(client)
+        assert card["content"]["word"] == "read"
+        assert card["content"]["targetDefinition"] == definition
+        assert card["senseId"] == sense and card["cardId"] == cards[sense].id
+        result = await client.post("/v1/study:review", json={
+            "cardId": card["cardId"], "rating": rating, "durationMs": 800 * rating,
+        })
+        assert result.status_code == 204
+        updated = await snapshot()
+        other = 1 if sense == 2 else 2
+        assert updated[other] == cards[other]
+        assert updated[sense].repetitions == 1
+        assert updated[sense].due > updated[sense].last_review
+        cards = updated
+
+    assert cards[1].due < cards[2].due
+    for sense, rating in [(2, 4), (1, 1)]:
+        history = (await client.get(f"/v1/study/cards/{cards[sense].id}/reviewHistory")).json()
+        assert history["reviewCount"] == 1
+        assert datetime.fromisoformat(history["dueTime"]) == cards[sense].due
+        assert [(r["rating"], r["durationMs"]) for r in history["recentReviews"]] == [(rating, 800 * rating)]
+    stats = (await client.get(STATISTICS)).json()
+    assert stats["reviewCount"] == 2 and stats["ratingCounts"] == [1, 0, 0, 1]
+
+
 @pytest.fixture
 async def reading_member(backend, student):
     """为已有阅读任务的教师建立独立会话，学生通过接口查词并建卡。"""
