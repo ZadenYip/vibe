@@ -8,15 +8,21 @@
 
 ### 新会话从哪里开始
 
-**第一项已完成，下一项核对例句生成超时后重试。** 本轮按用户要求停在第一项，词库继续后置。
+**2026-12-24 · 长文问答返回原位、例句生成超时重试均已通过自动化回归。** 下一项核对跨文章重复加入同一义项，再验证同词不同义分别评分。词库继续后置。
+
+#### 例句生成超时重试
+
+- [后端测试](../../server/tests/v1/study/test_study_api.py) `test_regeneration_timeout_then_retry_preserves_progress` 在隔离 PostgreSQL 和 Redis 中先建卡、评分并保存个人例句。模拟模型抛出 `TimeoutError` 后接口返回 503，仍读到原个人例句。用同一张卡立即重试，成功保存新例句，再读时按原评分次数轮换。两次操作后学习卡整行（含 ID 和到期时间）、唯一一条评分日志及复习记录接口结果均与操作前一致。
+- [浏览器测试](../../web/tests/study.test.mjs) 用模拟接口先测 1440px，再测 390px、320px。503 后及重试等待中仍显示三条旧例句。键盘重试成功后清除错误、显示三条新例句，未取新卡或提交评分。另测在生成中评分，从 `bank`「河岸」切到「银行」，在新卡显示后才放回旧请求，核对新卡例句和译文未被覆盖。
+- 根目录运行 `pnpm --dir web build`、`pnpm --dir web exec oxlint tests/study.test.mjs` 和 `pnpm --dir web test:study`，前端 18 个子测试及父测试共 19 项通过。在 `server` 运行 `.\.venv\Scripts\python.exe -m pytest -o addopts= -q --tb=short tests/v1/study`，59 项通过。保留大包和弃用警告。未修改业务代码，未实测真实模型超时时长。
+
+#### 长文问答返回原位
 
 2026-12-22 在 [questions.test.mjs](../../web/tests/questions.test.mjs) 加入长文中段回归。正文多处出现 `bank of the river`，中段目标句为 “We stopped on the bank of the river to watch the boats.”。前文含非 BMP 字符，用于区分浏览器 UTF-16 偏移与接口的 Unicode 码点偏移。
 
 - 先测 1440px，再测 390px、320px。每种宽度分别选短语直接提问、选 `bank` 从词典提问，覆盖回答后关闭、等待中关闭、Esc，共 18 个组合。请求的原句、选中文字和起始偏移均正确。打开和关闭时原句可见且距视口顶部的位置不变，词典返回原词条且没有重复查词。
 - 最初用 Playwright 的 `locator.click()` 时，事件记录显示正文在问答按钮收到 `pointerdown` 前已滚动。改为等浮窗获得焦点后按按钮可见坐标点击，未复现应用跳页。测试独立保存原句 Range，允许关闭后清除选区。未改业务代码。
 - 根目录运行 `pnpm --dir web build`、`pnpm --dir web exec oxlint tests/questions.test.mjs` 和 `pnpm --dir web test:questions`。构建保留原有大包警告，问答 13 个子测试及父测试共 14 项通过。模拟接口，未调用模型或数据库。返回词典截图在本机 `tmp/qa-return-{1440,390,320}.png`，不提交。
-
-**下一步。** [后端](../../server/tests/v1/study/test_study_api.py)已有模拟超时，[前端](../../web/tests/study.test.mjs)已有重生成失败后继续评分。补查同一卡片从超时到重试成功的完整过程，核对旧例句、卡片 ID、到期时间和评分日志，防止切卡后迟到结果覆盖新卡。
 
 ### 剩余工作和边界
 
@@ -27,11 +33,11 @@
 | 后置 | 完整词典导入器已有，独立空库试导入和正式导入未做。「我的词库」独立页面尚未开发，属于可选扩展。演示部署暂缓 |
 | 不列为必做 | 任务书要求班级创建、加入、退出和成员管理，均已实现。任务书和修改版开题报告均未明确要求编辑班级名称或简介。暂停或删除卡片、打卡也不列入当前任务 |
 
-**分支。** 从 `feature/reading-tasks` 的 `9526d54` 接手，开工时与远端一致。保留用户在 `.gitignore` 中添加的 `tmp/`，不暂存。下方[验证记录](#验证记录)为此前全量回归，本轮只复跑问答相关测试。
+**分支。** 本轮从 `feature/reading-tasks` 的 `edb27fa` 接手，开工时与远端一致。保留用户在 `.gitignore` 中添加的 `tmp/`，不暂存。下方[验证记录](#验证记录)为此前全量回归。
 
 **新会话可直接发送**
 
-> 请读 docs/reading-tasks/handoff.md 和 docs/reading-tasks/requirements-review.md，在 feature/reading-tasks 从例句生成超时重试开始，长文问答回归已通过，词库后置。按任务书和开题报告收尾，只修复能复现的问题。每完成一项就验证、独立提交并推送到同名分支，核对远端。保留 .gitignore 改动，不做班级信息编辑，不动开发库、真实词库或本机模型配置，不做演示部署。
+> 请读 docs/reading-tasks/handoff.md 和 docs/reading-tasks/requirements-review.md，在 feature/reading-tasks 从跨文章重复加入同一义项开始，接着核对同词不同义分别评分，词库后置。按任务书和开题报告收尾，只修复能复现的问题。每完成一项就验证、独立提交并推送到同名分支，核对远端。保留 .gitignore 改动，不做班级信息编辑，不动开发库、真实词库或本机模型配置，不做演示部署。
 
 ## 个人资料与昵称
 

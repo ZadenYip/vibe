@@ -96,11 +96,6 @@ async def test_generated_examples_ownership_sharing_and_rotation(backend, studen
     refreshed = await client.post(GENERATE, json=request | {"regenerate": True})
     assert refreshed.json()["generatedExamples"] == personal[1:] + personal[:1]
     assert (await current_card(client))["content"]["generatedExamples"] == personal[1:] + personal[:1]
-    provider.side_effect = TimeoutError("private details")
-    failed = await client.post(GENERATE, json=request | {"regenerate": True})
-    assert failed.status_code == 503 and "private details" not in failed.text
-    assert (await current_card(client))["content"]["generatedExamples"] == personal[1:] + personal[:1]
-
     client.cookies.clear()
     assert (await client.post(GENERATE, json=request)).status_code == 401
     other = await client.post("/v1/auth/register", json={"log_id": "other", "password": "password123", "role": 1})
@@ -110,7 +105,58 @@ async def test_generated_examples_ownership_sharing_and_rotation(backend, studen
     assert (await client.post(GENERATE, json=request)).status_code == 404
     assert (await client.post(ADD, json={"defId": 2})).status_code == 204
     assert (await current_card(client))["content"]["generatedExamples"] == EXAMPLES
-    assert provider.await_count == 5
+    assert provider.await_count == 4
+
+
+async def test_regeneration_timeout_then_retry_preserves_progress(backend, student, provider):
+    client = backend.client
+    assert (await client.post(ADD, json={"defId": 2})).status_code == 204
+    card_id = (await current_card(client))["cardId"]
+    review = await client.post("/v1/study:review", json={"cardId": card_id, "rating": 3, "durationMs": 900})
+    assert review.status_code == 204
+    history = f"/v1/study/cards/{card_id}/reviewHistory"
+    before = (await client.get(history)).json()
+    assert before["reviewCount"] == 1 and before["dueTime"]
+    assert before["recentReviews"][0]["rating"] == 3
+
+    async def snapshot():
+        async with backend.engine.connect() as db:
+            card = (await db.execute(text("SELECT * FROM learning_cards WHERE student_id=:student"),
+                                     {"student": student})).one()
+            logs = (await db.execute(text("SELECT * FROM review_logs WHERE card_id=:id"),
+                                     {"id": card_id})).one()
+            return card, logs
+
+    original = await snapshot()
+    request = {"cardId": card_id, "regenerate": True}
+    personal = [
+        {"sentence": "My aunt went to London to read art.", "targetForm": "read", "translation": "我姑姑去伦敦攻读艺术。"},
+        {"sentence": "He reads music at a college near home.", "targetForm": "reads", "translation": "他在家附近的学院攻读音乐。"},
+        {"sentence": "I want to read French next year.", "targetForm": "read", "translation": "我明年想攻读法语。"},
+    ]
+    accepted = '{"accepted":[true,true,true]}'
+    provider.side_effect = [json.dumps({"examples": personal}), accepted]
+    assert (await client.post(GENERATE, json=request)).status_code == 200
+    replacement = [
+        {"sentence": "I plan to read maths at university.", "targetForm": "read", "translation": "我打算在大学读数学。"},
+        {"sentence": "She reads physics at a city college.", "targetForm": "reads", "translation": "她在市内一所学院攻读物理。"},
+        {"sentence": "Tom left home to read medicine in May.", "targetForm": "read", "translation": "汤姆五月离家去学医。"},
+    ]
+    provider.side_effect = [TimeoutError("private details"), json.dumps({"examples": replacement}), accepted]
+    for status, expected in [(503, personal), (200, replacement)]:
+        result = await client.post(GENERATE, json=request)
+        assert result.status_code == status, result.text
+        rotated = expected[1:] + expected[:1]
+        if status == 503:
+            assert result.json()["detail"]["code"] == "EXAMPLES_UNAVAILABLE"
+            assert "private details" not in result.text
+        else:
+            assert result.json()["generatedExamples"] == rotated
+        # Read back the saved batch even if the reviewed card isn't due today.
+        cached = await client.post(GENERATE, json={"cardId": card_id})
+        assert cached.json()["generatedExamples"] == rotated
+        assert (await client.get(history)).json() == before
+        assert await snapshot() == original
 
 
 async def test_background_failure_and_limits_keep_card_reviewable(backend, student, provider):

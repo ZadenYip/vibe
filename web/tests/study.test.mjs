@@ -348,20 +348,76 @@ test('学习概览与连续取卡（仅使用本地构建和模拟接口）', as
     await visible('生成暂时不可用')
     await visible(generatedExamples[0].translation)
     const delayed = Promise.withResolvers()
+    const finished = Promise.withResolvers()
+    const sent = page.waitForRequest(origin + '/v1/study:generateExamples')
     generate = async route => {
       await delayed.promise
-      await route.fulfill({ json: { generatedExamples } })
+      finished.resolve(route.fulfill({ json: { generatedExamples } }))
     }
     await button('重新生成例句').click()
     await page.locator('.study-examples .ant-btn-loading').waitFor()
-    draw = route => route.fulfill({ json: { card } })
+    assert.deepEqual((await sent).postDataJSON(), { cardId: 7, regenerate: true })
+    draw = route => route.fulfill({ json: { card: {
+      cardId: 8, senseId: 13, content: {
+        ...card.content, sourceDefinition: 'A financial institution.', targetDefinition: '银行',
+        contexts: [{ text: 'I work at a bank.', translation: '我在银行工作。' }],
+      },
+    } } })
     await button('忘记了').click()
-    await visible('Example 1')
+    await visible('I work at a bank.')
     delayed.resolve()
-    await button('查看答案').waitFor()
+    await finished.promise
+    await button('查看答案').press('Enter')
+    await visible('银行')
+    await visible('我在银行工作。')
     assert.equal(await page.locator('mark').count(), 0)
-    assert.equal(reviews.length, 1)
+    assert.deepEqual(reviews.map(({ cardId, rating }) => [cardId, rating]), [[7, 1]])
   })
+
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: width === 1440 ? 900 : 640 })
+    await scenario(`${width}px 重新生成超时后保留旧例句，在原卡重试成功`, '/study', async () => {
+      const requests = []
+      const retry = Promise.withResolvers()
+      const message = '暂时无法生成例句，仍可继续评分。'
+      const replacement = [
+        { sentence: 'We walked along the bank at noon.', targetForm: 'bank', translation: '中午我们沿着河岸散步。' },
+        { sentence: 'The bank was covered in flowers.', targetForm: 'bank', translation: '河岸上开满了花。' },
+        { sentence: 'Two ducks swam to the far bank.', targetForm: 'bank', translation: '两只鸭子游到了对岸。' },
+      ]
+      draw = withExamples()
+      generate = async route => {
+        requests.push(route.request().postDataJSON())
+        if (requests.length === 1) return route.fulfill({
+          status: 503, json: { detail: { code: 'EXAMPLES_UNAVAILABLE', message } },
+        })
+        await retry.promise
+        return route.fulfill({ json: { generatedExamples: replacement } })
+      }
+      await button('开始学习').press('Enter')
+      await button('查看答案').press('Enter')
+      await button('查看更多例句').press('Enter')
+      const sentences = page.locator('.example-english')
+      const old = generatedExamples.map(item => item.sentence)
+      await button('重新生成例句').press('Enter')
+      await visible(message)
+      assert.deepEqual(await sentences.allTextContents(), old)
+      assert.ok(await button('记住了').isEnabled())
+      await checkLayout(page)
+      await button('重新生成例句').press('Enter')
+      await page.locator('.study-examples .ant-btn-loading').waitFor()
+      assert.deepEqual(await sentences.allTextContents(), old)
+      retry.resolve()
+      await visible(replacement[0].translation)
+      assert.equal(await page.getByText(message).count(), 0)
+      await button('查看更多例句').press('Enter')
+      assert.deepEqual(await sentences.allTextContents(), replacement.map(item => item.sentence))
+      await checkLayout(page)
+      assert.deepEqual(requests, Array(2).fill({ cardId: 7, regenerate: true }))
+      assert.equal(draws.length, 1)
+      assert.deepEqual(reviews, [])
+    })
+  }
 
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 640 })
