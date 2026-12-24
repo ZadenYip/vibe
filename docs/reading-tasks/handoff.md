@@ -219,7 +219,7 @@ git diff --cached --stat
 
 ## 后续顺序
 
-1. **核对验收环境。** 现有测试库启用生成前先查 `generated_examples` 表。仅当指定的验收库缺表时才需要 [003_generated_examples.sql](../../docker/pg/init-scripts/003_generated_examples.sql)。隔离库已加载脚本，开发库迁移未执行。演示词条已存在时不要重复导入。
+1. **核对验收环境。** 取卡统一使用无请求体的 `POST /v1/study:draw`。即使没有模型也需要 `generated_examples` 表。指定的验收库缺表时先执行 [003_generated_examples.sql](../../docker/pg/init-scripts/003_generated_examples.sql)。隔离库已加载脚本，开发库迁移未执行。演示词条已存在时不要重复导入。
 2. **联调真实模型。** [配置示例](../../server/.env.example)中的 `OPENAI_MODEL`、`OPENAI_BASE_URL`、`OPENAI_API_KEY` 缺一项就不调用模型。默认开启 `EXAMPLES_REVIEW`。按[接手步骤](#新会话从哪里开始)记录首批结果及复核情况。
 3. **集中验收与复测。** 按[开题报告重点用例](requirements-review.md#联调与论文材料)留证。未接模型也能先验收基础操作。需要继续复测时保留临时班级，最后才执行退班和删班。
 4. **词库后置。** [完整词典导入器](../../server/scripts/import_dictionary.py)已完成。离线校验含 67,984 个词条、73,208 个词性、99,244 个释义和 129,186 条例句。用户恢复此项后按[导入指南](dictionary-import.md)先在独立空库试导入并核对 RN 样例，正式导入另行安排。独立「我的词库」页和其他报告外扩展不在本轮范围。

@@ -66,7 +66,7 @@ def provider(backend, monkeypatch):
 
 
 async def current_card(client):
-    result = await client.post("/v1/study:draw", json={"mode": "normal"})
+    result = await client.post("/v1/study:draw")
     return result.json()["card"]
 
 
@@ -197,18 +197,19 @@ async def test_old_card_can_generate_without_touching_schedule_or_other_senses(b
     assert (await client.post(GENERATE, json={"cardId": card["cardId"]})).status_code == 404
 
 
-async def test_unmigrated_database_keeps_dictionary_and_review(backend, student, provider):
+async def test_missing_example_table_surfaces_database_error(backend, student, provider):
     client = backend.client
+    assert (await client.post(ADD, json={"defId": 2})).status_code == 204
+    card = await current_card(client)
     async with backend.engine.begin() as db:
         await db.execute(text("ALTER TABLE generated_examples RENAME TO unavailable_examples"))
     try:
-        assert (await client.post(ADD, json={"defId": 2})).status_code == 204
-        card = await current_card(client)
-        assert card["content"]["generatedExamples"] == []
-        assert card["content"]["contexts"][0]["text"] == "I read law."
-        assert not provider.await_count
-        result = await client.post("/v1/study:review", json={"cardId": card["cardId"], "rating": 2, "durationMs": 500})
-        assert result.status_code == 204
+        for response in (
+            await client.post("/v1/study:draw"),
+            await client.post(GENERATE, json={"cardId": card["cardId"]}),
+        ):
+            assert response.status_code == 500
+            assert response.json()["detail"]["code"] == "INTERNAL_SERVER_ERROR"
     finally:
         async with backend.engine.begin() as db:
             await db.execute(text("ALTER TABLE unavailable_examples RENAME TO generated_examples"))
@@ -346,7 +347,7 @@ async def test_lookup_to_review_preserves_selected_sense(backend, student):
     assert stats["lookupCount"] == stats["newSenseCount"] == 1
     overview = (await client.get("/v1/study/overview")).json()
     assert overview["totalCount"] == overview["newCount"] == 1
-    draw = await client.post("/v1/study:draw", json={"mode": "normal"})
+    draw = await client.post("/v1/study:draw")
     card = draw.json()["card"]
     assert card["senseId"] == selected
     assert not card["content"]["canGenerate"] and card["content"]["generatedExamples"] == []
@@ -437,7 +438,7 @@ async def assert_task_hidden_and_card_reviewable(client):
     assert (await client.get(f"{task}?view=FULL")).status_code == 404
     assert (await client.post(f"{task}:lookupWord", json={"word": "read"})).status_code == 404
     assert (await client.post(f"{task}:addToLearning", json={"defId": 1})).status_code == 404
-    draw = await client.post("/v1/study:draw", json={"mode": "normal"})
+    draw = await client.post("/v1/study:draw")
     card = draw.json()["card"]
     assert card["senseId"] == 2
     reviewed = await client.post(
@@ -713,7 +714,7 @@ async def test_review_history_access_after_leaving_and_across_accounts(backend, 
     assert denied.status_code == 404 and denied.json()["detail"]["code"] == "LEARNING_CARD_NOT_FOUND"
 
 
-async def test_new_card_blocks_early_draw(backend, student, monkeypatch):
+async def test_new_card_precedes_later_learning_card(backend, student, monkeypatch):
     class Clock(datetime):
         @classmethod
         def now(cls, tz=None):
@@ -724,15 +725,10 @@ async def test_new_card_blocks_early_draw(backend, student, monkeypatch):
     client = backend.client
     overview = await client.get("/v1/study/overview")
     assert overview.json()["earlyCount"] == 1
-    url = "/v1/study:draw"
-    assert (await client.post(url, json={"mode": "normal"})).json()["card"]["cardId"] == early
-    assert (await client.post(url, json={"mode": "early"})).json()["card"]["cardId"] == early
+    assert (await current_card(client))["cardId"] == early
 
     new = await add_card(backend.engine, student, 2)
-    blocked = await client.post(url, json={"mode": "early"})
-    assert blocked.status_code == 200
-    assert blocked.json() == {"card": None}
-    assert (await client.post(url, json={"mode": "normal"})).json()["card"]["cardId"] == new
+    assert (await current_card(client))["cardId"] == new
 
 
 async def test_log_failure_rolls_back_card(backend, student):

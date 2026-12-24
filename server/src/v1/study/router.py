@@ -1,5 +1,4 @@
 from datetime import UTC, date, datetime, timedelta, timezone
-from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Path, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -159,11 +158,6 @@ async def review_history(
     )
 
 
-class Draw(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    mode: Literal["normal", "early"]
-
-
 class Review(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     cardId: int = Field(gt=0, le=2**63 - 1)
@@ -171,17 +165,17 @@ class Review(BaseModel):
     durationMs: int = Field(ge=0, le=2**63 - 1)
 
 
-# Normal draws exhaust today's queue. Legacy early requests only accept priority 2.
+# Due cards first, then new cards, then learning cards due later today.
 DRAW = text("""
     WITH candidate AS (
-        SELECT id, sense_id, target_word, repetitions,
-            CASE WHEN queue = 0 THEN 1 WHEN due <= :now THEN 0 ELSE 2 END AS priority
+        SELECT id, sense_id, target_word, repetitions
         FROM learning_cards
         WHERE student_id = :student AND (
             queue = 0 OR (queue IN (1, 2) AND due <= :now)
             OR (queue = 1 AND due > :now AND due < :midnight)
         )
-        ORDER BY priority, CASE WHEN queue = 0 THEN created_at ELSE due END, id LIMIT 1
+        ORDER BY CASE WHEN queue = 0 THEN 1 WHEN due <= :now THEN 0 ELSE 2 END,
+                 CASE WHEN queue = 0 THEN created_at ELSE due END, id LIMIT 1
     )
     SELECT c.*, p.part_of_speech, d.def_src, d.def_tgt, w.phonetic_bre, w.phonetic_ame,
            e.ex_src, e.ex_tgt
@@ -189,16 +183,15 @@ DRAW = text("""
     JOIN word_poses p ON p.pose_id = d.word_pos_id
     JOIN words w ON w.word_id = p.word_id
     LEFT JOIN examples e ON e.def_id = c.sense_id
-    WHERE NOT :early OR c.priority = 2 ORDER BY e.exp_id
+    ORDER BY e.exp_id
 """)
 
 
 @router.post("/study:draw")
-async def draw(body: Draw, user: StudentUser, session: PGSessionDep):
+async def draw(user: StudentUser, session: PGSessionDep):
     now = datetime.now(UTC)
     rows = (await session.execute(DRAW, {
         "student": user.user_id, "now": now, "midnight": next_midnight(now),
-        "early": body.mode == "early",
     })).all()
     if not rows:
         return {"card": None}

@@ -18,7 +18,7 @@
 
 ## 开始前
 
-- [ ] **P1 环境**　确认使用本地测试库，前后端版本均包含简单例句功能。已有库启用生成前需执行一次 [003_generated_examples.sql](../../docker/pg/init-scripts/003_generated_examples.sql)。新库由 Compose 初始化。无需删除旧卷或重导词典。
+- [ ] **P1 环境**　确认使用本地测试库。取卡需要 `generated_examples` 表，即使未接模型也要先确认表已存在。已有库缺表时执行一次 [003_generated_examples.sql](../../docker/pg/init-scripts/003_generated_examples.sql)。新库由 Compose 初始化。无需删除旧卷或重导词典。
 - [ ] **P2 数据**　本机演示词典有 `bank` 的「银行」「河岸」和 `river` 的「河流」。已有词库时不要重复导入[演示词条](../../docker/pg/demo/reading.sql)。完整词库的释义和译文可能不同，按实际义项核对。
 - [ ] **P3 会话**　教师可使用本地 `teacher01`，初始密码 `123456`。学生 A 建议用没有学习卡的新账号。学生 B 用于检查共享和隔离，可用尚未学过这两个义项的 `student01`，初始密码同上。用不同浏览器或独立用户配置隔离登录，两个普通标签页会共用会话。
 - [ ] **P4 模型**　按 [server/.env.example](../../server/.env.example) 核对服务端的 `OPENAI_BASE_URL`、`OPENAI_API_KEY`、`OPENAI_MODEL`。三项齐全时建议保留 `EXAMPLES_REVIEW=true`。修改后重启后端。先用下方虚构短文，真实调用可能计费。

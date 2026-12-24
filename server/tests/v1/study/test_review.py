@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy.exc import SQLAlchemyError
 from fastapi import HTTPException
 
-from v1.study.router import Draw, Review, draw, review
+from v1.study.router import Review, draw, review
 from v1.study.schedule import schedule
 
 
@@ -33,11 +33,10 @@ async def test_draw_without_examples():
         id=7, sense_id=10, target_word="test", phonetic_bre=None, phonetic_ame=None,
         part_of_speech=None, def_src=None, def_tgt="测试", ex_src=None, ex_tgt=None,
     )]
-    result = await draw(Draw(mode="early"), SimpleNamespace(user_id=2), session)
+    result = await draw(SimpleNamespace(user_id=2), session)
     assert result["card"]["content"]["contexts"] == []
     assert result["card"]["content"]["generatedExamples"] == []
     assert result["card"]["senseId"] == 10
-    assert session.execute.await_args.args[1]["early"]
     session.commit.assert_not_awaited()
 
 
@@ -63,17 +62,15 @@ async def test_review_ownership(owned):
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("mode", ["normal", "early"])
-async def test_empty_draw_is_read_only(mode):
+async def test_empty_draw_is_read_only():
     session = AsyncMock()
     session.execute.return_value = Mock()
     session.execute.return_value.all.return_value = []
-    result = await draw(Draw(mode=mode), SimpleNamespace(user_id=2), session)
+    result = await draw(SimpleNamespace(user_id=2), session)
     assert result == {"card": None}
     session.execute.assert_awaited_once()
     params = session.execute.await_args.args[1]
     assert params["student"] == 2
-    assert params["early"] == (mode == "early")
     session.commit.assert_not_awaited()
 
 

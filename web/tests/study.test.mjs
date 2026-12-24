@@ -88,7 +88,7 @@ test('学习概览与连续取卡（仅使用本地构建和模拟接口）', as
     if (path.endsWith('/reviewHistory')) return history(route, path)
     if (path === '/v1/study:generateExamples') return generate(route)
     if (path === '/v1/study:draw') {
-      draws.push(request.postDataJSON())
+      draws.push(request.postData())
       return draw(route)
     }
     if (path === '/v1/study:review') {
@@ -109,7 +109,7 @@ test('学习概览与连续取卡（仅使用本地构建和模拟接口）', as
       review = route => route.fulfill({ status: 204 })
       await page.goto(origin + path)
       await run()
-      for (const request of draws) assert.deepEqual(request, { mode: 'normal' })
+      for (const body of draws) assert.equal(body, null)
     })
   }
 

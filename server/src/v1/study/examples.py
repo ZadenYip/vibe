@@ -43,15 +43,10 @@ def rotate(items: list[dict], repetitions: int) -> list[dict]:
 
 
 async def for_review(session, card) -> list[dict]:
-    # Older demo databases may not yet have applied 003_generated_examples.sql.
-    try:
-        items = await session.scalar(READ, {"sense": card.sense_id, "card": card.id})
-        if not items:
-            return []
-        return rotate(Batch(examples=items).model_dump()["examples"], card.repetitions)
-    except (SQLAlchemyError, ValueError) as exc:
-        logger.warning("Cannot read optional examples (%s)", type(exc).__name__)
+    items = await session.scalar(READ, {"sense": card.sense_id, "card": card.id})
+    if items is None:
         return []
+    return rotate(Batch(examples=items).model_dump()["examples"], card.repetitions)
 
 
 class GenerateRequest(BaseModel):
@@ -126,7 +121,7 @@ async def generate_examples(body: GenerateRequest, request: Request, user: Stude
             engine, redis, user.user_id, card.sense_id, body.cardId, body.regenerate,
         )
         return {"generatedExamples": rotate(items, card.repetitions)}
-    except HTTPException:
+    except (HTTPException, SQLAlchemyError):
         raise
     except Exception as exc:
         logger.warning("Example generation unavailable (%s)", type(exc).__name__)

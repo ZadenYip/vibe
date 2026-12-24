@@ -144,7 +144,7 @@ export const api = {
   generateExamples: (cardId: number, regenerate: boolean, signal: AbortSignal) =>
     request<{ generatedExamples: GeneratedExample[] }>('/study:generateExamples', 'POST', { cardId, regenerate }, 60_000, signal),
   draw: () =>
-    request<{ card: StudyCard | null }>('/study:draw', 'POST', { mode: 'normal' }, 15000),
+    request<{ card: StudyCard | null }>('/study:draw', 'POST', undefined, 15000),
   review: (cardId: number, rating: number, durationMs: number) =>
     request<void>('/study:review', 'POST', { cardId, rating, durationMs }, 15000),
   studyOverview: () => request<StudyOverview>('/study/overview', 'GET', undefined, 15000),
