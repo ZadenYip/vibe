@@ -22,8 +22,8 @@ export type StudyCard = {
     sourceDefinition: string | null
     targetDefinition: string | null
     contexts: { text: string; translation: string | null }[]
-    generatedExamples?: GeneratedExample[]
-    canGenerate?: boolean
+    generatedExamples: GeneratedExample[]
+    canGenerate: boolean
   }
 }
 
@@ -52,14 +52,11 @@ export type ReadingTask = {
   requirements?: string | null
   content?: string
 }
-export type TaskDetail = ReadingTask & { requirements: string | null; content: string }
-export type TaskDraft = ReadingTask & {
-  status: 'draft' | 'published'
-  createTime: string
-  updateTime: string
-  requirements: string | null
-  content: string
-}
+export type TaskFields = { title: string; requirements: string | null; content: string }
+export type TaskDetail = ReadingTask & TaskFields
+type SavedTask = TaskFields & { name: string; createTime: string; updateTime: string }
+export type TaskDraft = SavedTask & { status: 'draft'; publishTime: null }
+type PublishedTask = SavedTask & { status: 'published'; publishTime: string }
 export type ReadingCounts = {
   readingDurationSeconds: number
   lookupCount: number
@@ -192,14 +189,14 @@ export const api = {
     request<TaskPage>(`/classes/${classId}/readingTasks?${params}`, 'GET', undefined, 15_000),
   getOrCreateDraft: (classId: number) =>
     request<TaskDraft>(`/classes/${classId}/readingTasks:getOrCreateDraft`, 'POST'),
-  saveDraft: (classId: number, taskId: number, draft: Pick<TaskDraft, 'title' | 'requirements' | 'content'>) =>
+  saveDraft: (classId: number, taskId: number, draft: TaskFields) =>
     request<TaskDraft>(`/classes/${classId}/readingTasks/${taskId}:saveDraft`, 'POST', draft),
   publish: (classId: number, taskId: number) =>
-    request<TaskDraft>(`/classes/${classId}/readingTasks/${taskId}:publish`, 'POST'),
+    request<PublishedTask>(`/classes/${classId}/readingTasks/${taskId}:publish`, 'POST'),
   taskDetail: (classId: number, taskId: number) =>
     request<TaskDetail>(`/classes/${classId}/readingTasks/${taskId}?view=FULL`),
-  updateTask: (classId: number, taskId: number, patch: Partial<Pick<TaskDraft, 'title' | 'requirements' | 'content'>>) =>
-    request<TaskDraft>(`/classes/${classId}/readingTasks/${taskId}`, 'PATCH', patch),
+  updateTask: (classId: number, taskId: number, patch: Partial<TaskFields>) =>
+    request<PublishedTask>(`/classes/${classId}/readingTasks/${taskId}`, 'PATCH', patch),
   stats: (classId: number, taskId: number, page: number, group: StatsGroup, signal: AbortSignal) =>
     request<StudentStatsPage>(`/classes/${classId}/readingTasks/${taskId}/studentStats?page=${page}&group=${group}`, 'GET', undefined, 15_000, signal),
 }

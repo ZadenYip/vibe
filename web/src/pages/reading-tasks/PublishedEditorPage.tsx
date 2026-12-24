@@ -2,7 +2,7 @@ import { Button } from 'antd'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useBlocker, useSearchParams } from 'react-router-dom'
 import { taskListLocation } from './taskListLocation'
-import { api, errorMessage, formatDate, type ReadingTask, type TaskDraft } from '../../services/api'
+import { api, errorMessage, formatDate, type TaskDetail, type TaskFields } from '../../services/api'
 import { ErrorPanel, LoadingScreen, Notice, SaveIndicator } from '../../components/common/ui'
 import { DraftFieldsForm } from '../../components/reading-tasks/TaskEditorFields'
 import { toDraftFields, type DraftFields } from './types'
@@ -14,7 +14,7 @@ export default function PublishedEditorPage() {
   const tasks = taskListLocation(classId, params, 'listPage')
   const taskId = Number(taskIdParam)
   const navigate = useNavigate()
-  const [loaded, setLoaded] = useState<ReadingTask | null>(null)
+  const [loaded, setLoaded] = useState<TaskDetail | null>(null)
   const [fields, setFields] = useState<DraftFields>({ title: '', requirements: '', content: '' })
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -43,24 +43,23 @@ export default function PublishedEditorPage() {
     api.taskDetail(classId, taskId).then((detail) => {
       if (cancelled) return
       setLoaded(detail)
-      setFields(toDraftFields({ title: detail.title, requirements: detail.requirements, content: detail.content || '' }))
+      setFields(toDraftFields(detail))
     }).catch((caught) => { if (!cancelled) setError(errorMessage(caught)) }).finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
   }, [classId, taskId])
 
   async function save() {
     if (!loaded || !dirty) return
-    const patch: Partial<Pick<TaskDraft, 'title' | 'requirements' | 'content'>> = {}
+    const patch: Partial<TaskFields> = {}
     if (fields.title !== loaded.title) patch.title = fields.title
     if (fields.requirements !== (loaded.requirements ?? '')) patch.requirements = fields.requirements.trim() ? fields.requirements : null
-    if (fields.content !== (loaded.content || '')) patch.content = fields.content
+    if (fields.content !== loaded.content) patch.content = fields.content
     setBusy(true)
     setError('')
     try {
       const updated = await api.updateTask(classId, taskId, patch)
-      const normalized = { ...updated, content: updated.content }
-      setLoaded(normalized)
-      setFields(toDraftFields(normalized))
+      setLoaded(updated)
+      setFields(toDraftFields(updated))
     } catch (caught) {
       setError(errorMessage(caught))
     } finally {

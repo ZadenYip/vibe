@@ -15,7 +15,7 @@ type Props = { card: StudyCard; answer: boolean; disabled: boolean }
 
 export default function ReviewExamples({ card, answer, disabled }: Props) {
   const { contexts, canGenerate } = card.content
-  const [items, setItems] = useState(card.content.generatedExamples ?? [])
+  const [items, setItems] = useState(card.content.generatedExamples)
   const [expanded, setExpanded] = useState(false)
   const [dictionary, setDictionary] = useState(false)
   const [busy, setBusy] = useState(false)

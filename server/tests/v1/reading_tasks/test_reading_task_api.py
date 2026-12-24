@@ -34,12 +34,14 @@ async def test_teacher_lifecycle_and_student_access(backend):
     response = await client.post(f"{base}:getOrCreateDraft")
     assert response.status_code == 200, response.text
     draft = response.json()
+    assert draft["status"] == "draft" and draft["publishTime"] is None
     task = f"/v1/{draft['name']}"
     assert (await client.post(f"{task}:publish")).status_code == 400
     fields = {"title": "First", "requirements": "  Read aloud\n", "content": "First\nSecond"}
     saved = (await client.post(f"{task}:saveDraft", json=fields)).json()
     published = (await client.post(f"{task}:publish")).json()
     assert published["updateTime"] == saved["updateTime"]
+    assert published["status"] == "published"
     assert published["publishTime"].endswith("Z")
     response = await client.post(f"{task}:saveDraft", json=fields)
     assert response.status_code == 409

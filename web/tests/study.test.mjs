@@ -28,6 +28,8 @@ const card = {
   content: {
     word: 'bank', phonetic: { bre: '/bæŋk/', ame: null }, partOfSpeech: 'noun',
     sourceDefinition: 'Land by a river.', targetDefinition: '河岸',
+    generatedExamples: [],
+    canGenerate: false,
     contexts: Array.from({ length: 4 }, (_, i) => ({
       text: `Example ${i + 1}`, translation: `译文 ${i + 1}`,
     })),

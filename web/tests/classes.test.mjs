@@ -283,7 +283,9 @@ test('个人资料、班级管理与阅读任务（模拟接口）', async t => 
             readingDurationSeconds: 0, lookupCount: 0, newSenseCount: 0 }],
         } })
       }
-      if (pathname.endsWith(':getOrCreateDraft')) return route.fulfill({ json: { ...task, status: 'draft' } })
+      if (pathname.endsWith(':getOrCreateDraft')) return route.fulfill({ json: {
+        ...task, status: 'draft', publishTime: null, createTime: task.publishTime, updateTime: task.publishTime,
+      } })
       if (pathname.endsWith('/7')) return route.fulfill({ json: task })
       const q = searchParams.get('q')
       const current = Number(searchParams.get('page'))
