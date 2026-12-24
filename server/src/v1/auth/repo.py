@@ -6,7 +6,7 @@ from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from infra.pg.exception import is_unique_constraint_violation
-from v1.auth.error.errors import LoginIdAlreadyExistsError, UserNotFoundError
+from v1.auth.error.errors import LoginIdAlreadyExistsError
 from v1.auth.models import User, UserProfile
 from v1.auth.roles import Role
 
@@ -72,14 +72,3 @@ class UserRepo:
         if user_id is None:
             raise RuntimeError("Persisted user is missing its ID.")
         return user_id, password_hash, Role(role)
-
-    async def get_user_role(self, *, user_id: int) -> Role:
-        logger.info("Loading role for user_id=%s", user_id)
-        async with self._session.begin():
-            role = (await self._session.exec(
-                select(User.role).where(User.id == user_id)
-            )).one_or_none()
-        if role is None:
-            raise UserNotFoundError(f"User {user_id} does not exist.")
-        logger.info("Loaded role for user_id=%s", user_id)
-        return Role(role)

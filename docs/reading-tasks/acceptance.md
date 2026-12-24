@@ -12,7 +12,7 @@
 docker compose -f docker/compose.yml exec -T pg sh -c 'psql -v ON_ERROR_STOP=1 -U $POSTGRES_USER -d $POSTGRES_DB -f /docker-entrypoint-initdb.d/example.sql'
 ```
 
-教师 `teacher01` 和学生 `student01` 的初始密码均为 `123456`，两人同属「阅读测试班」。启动后端和前端后，在桌面和手机宽度下分别检查以下流程。
+教师 `teacher01` 和学生 `student01` 的初始密码均为 `12345678`（已有库不会自动更新密码，原密码不足 8 位时请注册新账号验收），两人同属「阅读测试班」。启动后端和前端后，在桌面和手机宽度下分别检查以下流程。
 
 - [ ] 教师登录后，「我的班级」和「创建班级」在同一行两端。进入测试班后，人数显示在班名旁。
 - [ ] 布置任务，依次填写标题、正文和可选的阅读要求。刷新后确认草稿已保存，提示图标与文字首行居中对齐。

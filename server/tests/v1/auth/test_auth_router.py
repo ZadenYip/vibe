@@ -8,6 +8,20 @@ from tests.conftest import Backend
 from v1.auth.session import SESSION_COOKIE_NAME, SESSION_TTL_SECONDS
 
 
+@pytest.mark.anyio
+async def test_auth_error_schemas(backend: Backend) -> None:
+    schema = backend.app.openapi()
+    for action, code in (("login", "401"), ("register", "409"), ("login", "500"), ("register", "500")):
+        responses = schema["paths"][f"/v1/auth/{action}"]["post"]["responses"]
+        body = responses[code]["content"]["application/json"]
+        assert body["schema"]["$ref"] == "#/components/schemas/ErrorResponse"
+    models = schema["components"]["schemas"]
+    assert models["ErrorResponse"]["required"] == ["detail"]
+    detail = models["ErrorResponse"]["properties"]["detail"]
+    assert detail["$ref"] == "#/components/schemas/ErrorDetail"
+    assert set(models["ErrorDetail"]["required"]) == {"code", "message"}
+
+
 def assert_session_cookie(response) -> str:
     cookie = SimpleCookie()
     cookie.load(response.headers["set-cookie"])

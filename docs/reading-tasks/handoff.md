@@ -228,7 +228,7 @@ git diff --cached --stat
 
 由用户按[统一清单](manual-acceptance.md)集中验收，现有 47 项。重点检查教师注册与建班、邀请注册、昵称修改、班级名单、移除与重入、任务学情汇总与筛选、阅读计时和计数、原词与原形、单卡连续学习、个人学习统计、按义项查看复习记录、真实问答、生成例句的义项与难度、轮换和个人重新生成。退班与删班放在最后，只删除本轮临时班级。接口与异常边界见[补充检查](acceptance.md)。
 
-本地「阅读测试班」使用 [teacher01 / student01](../../docker/pg/init-scripts/example.sql)，初始密码均为 `123456`。本机已有 [bank 和 river 演示词条](../../docker/pg/demo/reading.sql)，不要重复导入或覆盖。验收新计数时优先从邀请注册新学生，避免旧卡影响结果。
+本地「阅读测试班」使用 [teacher01 / student01](../../docker/pg/init-scripts/example.sql)，初始密码均为 `12345678`（已有库不会自动更新密码，原密码不足 8 位时请注册新账号验收）。本机已有 [bank 和 river 演示词条](../../docker/pg/demo/reading.sql)，不要重复导入或覆盖。验收新计数时优先从邀请注册新学生，避免旧卡影响结果。
 
 ## 验证记录
 

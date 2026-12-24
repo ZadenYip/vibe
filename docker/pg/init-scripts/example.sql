@@ -1,10 +1,10 @@
--- Local development only. Both demo accounts use 123456.
+-- Local development only. Both demo accounts use 12345678.
 BEGIN;
 
 INSERT INTO users (login_id, nickname, role, password_hash)
 VALUES
-    ('teacher01', '测试老师', 2, '$2b$12$hR4eZoprgSEKhx7oiXpxfOft88qVecAxhDgynaR1lLDWqE3ySAqSa'),
-    ('student01', '测试学生', 1, '$2b$12$8BWCyWX8Ik/vR3IuzRm3ZOtjp9Y7oOmfzmvL.hDx33LG4KysNmpy6')
+    ('teacher01', '测试老师', 2, '$2b$12$7wEnw7cantfbo1t33HqyMup3dvjzYW9o8EI64JOhpLxQcxoZv/KwW'),
+    ('student01', '测试学生', 1, '$2b$12$KuhfPzwd6InZVnFbolI6suYPnCdu0MbfTSX1TIMrj4t.knZr.2NLC')
 ON CONFLICT (login_id) DO NOTHING;
 
 INSERT INTO classes (owner, name)

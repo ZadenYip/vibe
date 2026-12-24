@@ -111,7 +111,7 @@ export default function LoginPage() {
           {registering && <span className="muted-label" id="login-id-help">3–16 个字符，也会作为班级中的初始昵称。</span>}
           <label className="field-label" htmlFor="login-password">密码</label>
           <Input.Password id="login-password" autoComplete={registering ? 'new-password' : 'current-password'}
-            required minLength={registering ? 8 : 6} maxLength={16} disabled={busy}
+            required minLength={8} maxLength={16} disabled={busy}
             placeholder={registering ? '8–16 个字符' : undefined}
             value={password} onChange={event => setPassword(event.target.value)} />
           {registering && <>

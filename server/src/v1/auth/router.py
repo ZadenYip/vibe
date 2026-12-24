@@ -1,8 +1,9 @@
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
-from langchain_protocol import ErrorResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+from error.schemas import ErrorResponse
 from infra.redis import RedisDep
 from v1.auth.deps import UserServiceDep
 from v1.auth.error.errors import LoginIdAlreadyExistsError
@@ -107,13 +108,14 @@ async def register(
 
     return {"message": "注册成功", "id": user_id}
 
+
 class LoginReq(BaseModel):
     log_id: _LoginId
-    password: Annotated[str, Field(min_length=6, max_length=16)]
+    password: _Password
 
 
 @router.post("/login", responses={
-    401: {"description": "登录 ID 或密码错误"},
+    401: {"model": ErrorResponse, "description": "登录 ID 或密码错误"},
     500: {"model": ErrorResponse, "description": "无法创建登录会话"},
 })
 async def login(

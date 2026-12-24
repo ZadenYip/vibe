@@ -4,12 +4,12 @@ from pydantic import ValidationError
 from v1.auth.router import LoginReq, RegisterReq
 
 
-@pytest.mark.parametrize("length", [6, 7, 16])
-def test_login_accepts_existing_password_lengths(length: int) -> None:
+@pytest.mark.parametrize("length", [8, 16])
+def test_login_accepts_boundaries(length: int) -> None:
     LoginReq(log_id="teacher01", password="x" * length)
 
 
-@pytest.mark.parametrize("length", [5, 17])
+@pytest.mark.parametrize("length", [6, 7, 17])
 def test_login_rejects_invalid_length(length: int) -> None:
     with pytest.raises(ValidationError) as exc:
         LoginReq(log_id="teacher01", password="x" * length)
