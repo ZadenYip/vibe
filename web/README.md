@@ -1,35 +1,26 @@
-# React + TypeScript + Vite
+# 阅读与词义学习系统前端
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+前端使用 React、TypeScript、Ant Design 和 Vite。在仓库根目录执行以下命令。
 
-Currently, two official plugins are available:
-
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is enabled on this template. See [this documentation](https://react.dev/learn/react-compiler) for more information.
-
-Note: This will impact Vite dev & build performances.
-You can also try [the experimental native React Compiler support in plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react/README.md#rust-react-compiler) by using `compiler: true` in the plugin options instead of using the Babel plugin.
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```powershell
+pnpm --dir web install --frozen-lockfile
+pnpm --dir web dev
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+打开 Vite 输出的本地地址。开发服务器将 `/v1` 和 `/healthz` 转发到 `http://localhost:8000`，需另行[启动后端](../server/README.md)。用两个独立浏览器会话分别登录教师和学生。
+
+## 验证
+
+浏览器测试从 `web/dist` 加载页面，模拟接口响应。首次运行需安装 Playwright 对应的 Chromium。更改前端后先重新构建。
+
+```powershell
+pnpm --dir web exec playwright-core install chromium
+pnpm --dir web lint
+pnpm --dir web build
+pnpm --dir web test:classes
+pnpm --dir web test:invites
+pnpm --dir web test:questions
+pnpm --dir web test:study
+```
+
+联调步骤见[后端说明](../server/README.md)，手工验收见[用户验收指南](../docs/reading-tasks/user-acceptance.md)。
