@@ -2,7 +2,7 @@
 
 更新日期：2026-12-24
 
-先读[阅读任务交接](reading-tasks/handoff.md#本轮交接)核对开发进度。后续统一验收时直接打开[手工验收清单](reading-tasks/manual-acceptance.md)，按编号记录结果。
+第一次亲自操作请打开[用户验收指南](reading-tasks/user-acceptance.md)，按师生顺序走一遍。集中验收用[完整 47 项清单](reading-tasks/manual-acceptance.md)记录结果。开发进度和测试证据见[阅读任务交接](reading-tasks/handoff.md#本轮交接)。
 
 老师在班级发布阅读任务，学生打开任务查看要求，点击「开始阅读」后加载正文并计时。学生可以选词查词典，按释义加入学习，在个人学习页翻卡并评分。[师生主流程联调](reading-tasks/handoff.md#师生主流程联调)已使用隔离库和模拟模型跑通。真实模型、完整词库和手工验收仍待完成。
 
