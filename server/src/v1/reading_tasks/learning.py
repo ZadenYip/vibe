@@ -34,6 +34,7 @@ class BilingualText(BaseModel):
 
 class Definition(BaseModel):
     defId: int
+    inLearning: bool
     definition: BilingualText
     examples: list[BilingualText] = Field(default_factory=list)
 
@@ -64,9 +65,10 @@ def lemmatize(word: str) -> str:
 
 LOOKUP = text("""
     SELECT w.spelling, w.phonetic_bre, w.phonetic_ame, p.pose_id, p.part_of_speech,
-           d.def_id, d.def_src, d.def_tgt, e.ex_src, e.ex_tgt
+           d.def_id, d.def_src, d.def_tgt, c.id IS NOT NULL AS in_learning, e.ex_src, e.ex_tgt
     FROM words w LEFT JOIN word_poses p ON p.word_id = w.word_id
     LEFT JOIN definitions d ON d.word_pos_id = p.pose_id
+    LEFT JOIN learning_cards c ON c.student_id = :student AND c.sense_id = d.def_id
     LEFT JOIN examples e ON e.def_id = d.def_id
     WHERE w.spelling IN :spellings
     ORDER BY p.pose_id, d.def_id, e.exp_id
@@ -115,9 +117,11 @@ def group_entry(rows) -> LookupResult | None:
         if row.def_id is None:
             continue
         if row.def_id not in definitions:
-            item = Definition(defId=row.def_id, definition=BilingualText(
-                src=row.def_src or "", target=row.def_tgt or "",
-            ))
+            item = Definition(
+                defId=row.def_id,
+                inLearning=row.in_learning,
+                definition=BilingualText(src=row.def_src or "", target=row.def_tgt or ""),
+            )
             definitions[row.def_id] = item
             groups[row.pose_id].definitions.append(item)
         if row.ex_src:
@@ -146,7 +150,9 @@ async def lookup_word(
         spellings = [body.word]
         if lemma and lemma != body.word:
             spellings.append(lemma)
-        rows = (await session.execute(LOOKUP, {"spellings": spellings})).all()
+        rows = (await session.execute(LOOKUP, {
+            "spellings": spellings, "student": user.user_id,
+        })).all()
         # Keep the exact spelling at the top level even if the lemma sorts first.
         exact = group_entry([row for row in rows if row.spelling == body.word])
         base = group_entry([row for row in rows if row.spelling != body.word])

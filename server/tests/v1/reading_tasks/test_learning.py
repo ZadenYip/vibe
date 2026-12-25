@@ -22,7 +22,7 @@ def test_group_by_pose_id_even_when_labels_match():
     rows = [
         SimpleNamespace(spelling="bank", phonetic_bre=None, phonetic_ame="bæŋk",
                         pose_id=pose, part_of_speech=None, def_id=sense, def_src=None, def_tgt=None,
-                        ex_src="example", ex_tgt=None)
+                        in_learning=sense == 4, ex_src="example", ex_tgt=None)
         for pose, sense in [(1, 4), (1, 4), (1, 7), (2, 9)]
     ]
     entry = group_entry(rows)
@@ -53,7 +53,7 @@ async def test_lookup_groups_hits_and_counts_once(word, spellings, hits, primary
         assert entry.word == primary
         assert (entry.lemmaEntry.word if entry.lemmaEntry else None) == secondary
     assert session.execute.await_count == 2
-    assert session.execute.await_args_list[0].args == (LOOKUP, {"spellings": spellings})
+    assert session.execute.await_args_list[0].args == (LOOKUP, {"spellings": spellings, "student": 3})
     session.execute.assert_awaited_with(COUNT_LOOKUP, {"student": 3, "task": 2})
     session.commit.assert_awaited_once()
 

@@ -5,7 +5,7 @@ export type DictionaryEntry = {
   phoneticSymbol: { bre: string; ame: string }
   senses: {
     partOfSpeech: string | null
-    definitions: { defId: number; definition: BilingualText; examples: BilingualText[] }[]
+    definitions: { defId: number; inLearning: boolean; definition: BilingualText; examples: BilingualText[] }[]
   }[]
 }
 

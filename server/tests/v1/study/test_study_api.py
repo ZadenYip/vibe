@@ -232,8 +232,15 @@ async def test_class_sense_count_follows_first_source_across_pages_and_classes(b
             SELECT id,uploaded_in_class_id,id,1,'published',1,now(),'Reading' FROM articles WHERE id > 1
         """))
 
+    async def learning_flags(task):
+        response = await client.post(f"{task}:lookupWord", json={"word": "read"})
+        definitions = response.json()["senses"][0]["definitions"]
+        return {d["defId"]: d["inLearning"] for d in definitions}
+
     assert (await client.get(first)).json()["myClassNewSenseCount"] == 0
+    assert (await client.post(ADD, json={"defId": 1})).status_code == 204
     for task in (f"{first}/1", f"{first}/2", f"{second}/12"):
+        assert await learning_flags(task) == {1: True, 2: False}
         assert (await client.post(f"{task}:addToLearning", json={"defId": 1})).status_code == 204
     for page, size, on_page in [(1, 10, 0), (2, 1, 1), (3, 0, 0)]:
         result = (await client.get(first, params={"page": page})).json()
@@ -253,6 +260,7 @@ async def test_class_sense_count_follows_first_source_across_pages_and_classes(b
         await db.execute(text("INSERT INTO class_members(class_id,user_id) VALUES (1,:student)"),
                          {"student": other.json()["id"]})
     assert (await client.get(first)).json()["myClassNewSenseCount"] == 0
+    assert await learning_flags(f"{first}/1") == {1: False, 2: False}
     for sense in (1, 2):
         assert (await client.post(ADD, json={"defId": sense})).status_code == 204
     assert (await client.get(first)).json()["myClassNewSenseCount"] == 2
@@ -301,7 +309,12 @@ async def test_exact_and_lemma_share_one_lookup_and_preserve_sense_across_articl
     assert progress["recentReviews"][0]["rating"] == 4
 
     direct = await client.post(f"{tasks}/2:lookupWord", json={"word": "run"})
-    assert direct.json() == lemma and "lemmaEntry" not in lemma
+    assert "lemmaEntry" not in direct.json()
+    assert business["inLearning"] is False
+    assert direct.json()["senses"][0]["definitions"] == [movement, {**business, "inLearning": True}]
+    again = (await client.post(f"{tasks}/1:lookupWord", json={"word": "ran"})).json()
+    assert again["lemmaEntry"] == direct.json()
+    assert again["senses"][0]["definitions"][0]["inLearning"] is False
     add_again = f"{tasks}/2:addToLearning"
     assert (await client.post(add_again, json={"defId": business["defId"]})).status_code == 204
     assert (await client.get(history)).json() == progress
@@ -327,7 +340,7 @@ async def test_exact_and_lemma_share_one_lookup_and_preserve_sense_across_articl
             SELECT task_id, lookup_count, new_sense_count FROM reading_stats
             WHERE student_id=:student ORDER BY task_id
         """), {"student": student})
-        assert stats.all() == [(1, 1, 1), (2, 1, 1)]
+        assert stats.all() == [(1, 2, 1), (2, 1, 1)]
 
 
 async def test_lookup_to_review_preserves_selected_sense(backend, student):

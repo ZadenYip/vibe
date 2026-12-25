@@ -128,10 +128,8 @@ async function publish(teacher, student) {
   assert.equal(await student.locator('.reader-text').count(), 0)
 }
 
-async function read(student) {
-  await button(student, '开始阅读').click()
+async function lookupBank(student) {
   const text = student.locator('.reader-text')
-  assert.equal(await text.textContent(), article)
   await text.evaluate(el => {
     el.focus()
     const i = el.textContent.lastIndexOf('bank')
@@ -142,6 +140,12 @@ async function read(student) {
   await visible(student, '银行')
   await visible(student, '河岸')
   await student.locator('.dictionary-popover:focus').waitFor()
+}
+
+async function read(student) {
+  await button(student, '开始阅读').click()
+  assert.equal(await student.locator('.reader-text').textContent(), article)
+  await lookupBank(student)
   await button(student, '原句问答').press('Enter')
   const question = student.getByLabel('你的问题')
   await question.fill('这里的 bank 是什么意思？')
@@ -155,6 +159,13 @@ async function read(student) {
   await button(row, '加入学习').click()
   await button(row, '已加入').waitFor()
   assert.equal(await button(student, '加入学习').count(), 1)
+  await student.keyboard.press('Escape')
+  await student.locator('.dictionary-popover').waitFor({ state: 'hidden' })
+  await lookupBank(student)
+  assert.ok(await button(row, '已加入').isDisabled())
+  const other = student.locator('.dictionary-row').filter({ hasText: '银行' })
+  assert.ok(await button(other, '加入学习').isEnabled())
+  await row.scrollIntoViewIfNeeded()
   await capture(student, '05-card', false)
   const panel = await student.locator('.dictionary-popover').boundingBox()
   assert.ok(panel.y >= 8 && panel.y + panel.height <= viewport.height - 8, JSON.stringify(panel))
@@ -163,7 +174,7 @@ async function read(student) {
   assert.equal(heartbeat.status(), 204)
   await student.getByRole('link', { name: /返回任务列表/ }).press('Enter')
   await visible(student, '我在本班累计新增 1 个释义')
-  const counts = await student.getByText(/查词 1 次 · 新增 1 个释义/).innerText()
+  const counts = await student.getByText(/查词 2 次 · 新增 1 个释义/).innerText()
   await capture(student, '06-student')
   return counts
 }
@@ -195,18 +206,18 @@ async function checkStats(teacher, counts) {
   const { summary, studentStats } = await (await refreshed).json()
   assert.equal(studentStats.length, 1)
   const { studentId, readingDurationSeconds, lookupCount, newSenseCount } = studentStats[0]
-  assert.equal(counts, `已读 ${readingDurationSeconds}秒 · 查词 1 次 · 新增 1 个释义`)
+  assert.equal(counts, `已读 ${readingDurationSeconds}秒 · 查词 2 次 · 新增 1 个释义`)
   assert.equal(summary.readingDurationSeconds, readingDurationSeconds)
-  assert.equal(summary.lookupCount, 1)
+  assert.equal(summary.lookupCount, 2)
   assert.equal(summary.newSenseCount, 1)
   await button(teacher, '有记录 1').waitFor()
   await visible(teacher, 'flow_student')
   const progress = teacher.locator('.stats-block')
   if (width >= 576) {
-    assert.deepEqual(await progress.locator('tbody td').allTextContents(), ['flow_student', `${readingDurationSeconds}秒`, '1', '1'])
+    assert.deepEqual(await progress.locator('tbody td').allTextContents(), ['flow_student', `${readingDurationSeconds}秒`, '2', '1'])
   } else {
     await visible(progress, `阅读 ${readingDurationSeconds}秒`)
-    await visible(progress, '查词 1 次')
+    await visible(progress, '查词 2 次')
     await visible(progress, '新增 1 个释义')
   }
   await capture(teacher, '09-teacher')

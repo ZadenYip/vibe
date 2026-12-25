@@ -183,7 +183,6 @@ export default function DictionaryText({ classId, taskId, title, content, requir
   async function lookup() {
     const id = ++version.current
     setOpen(true)
-    setStates({})
     setEntry(undefined)
     setMessage('')
     try {
@@ -195,19 +194,21 @@ export default function DictionaryText({ classId, taskId, title, content, requir
   }
 
   async function add(defId: number) {
+    if (states[defId]) return
     const id = version.current
     setMessage('')
     setStates(prev => ({ ...prev, [defId]: 'pending' }))
     try {
       await api.addToLearning(classId, taskId, defId)
-      if (id === version.current) setStates(prev => ({ ...prev, [defId]: 'added' }))
+      // An add can finish after the student has reopened this word.
+      setStates(prev => ({ ...prev, [defId]: 'added' }))
     } catch (error) {
-      if (id !== version.current || failedAccess(error)) return
       setStates(prev => {
         const next = { ...prev }
         delete next[defId]
         return next
       })
+      if (id !== version.current || failedAccess(error)) return
       setMessage(error instanceof ApiError && error.code === 'DEFINITION_NOT_FOUND'
         ? '释义不存在，请重新查词。'
         : '暂时无法确认是否已加入，请再点一次「加入学习」。')
@@ -250,7 +251,7 @@ export default function DictionaryText({ classId, taskId, title, content, requir
           {item.senses.length === 0 && <p>暂无释义</p>}
           {item.senses.map((group, index) => <div key={group.definitions[0]?.defId ?? `empty-${index}`}>
             {group.partOfSpeech && <strong className="dictionary-pos">{group.partOfSpeech}</strong>}
-            {group.definitions.map(({ defId, definition, examples }) => (
+            {group.definitions.map(({ defId, inLearning, definition, examples }) => (
               <div className="dictionary-row" key={defId}>
                 <div>
                   {definition.src && <p>{definition.src}</p>}
@@ -261,8 +262,8 @@ export default function DictionaryText({ classId, taskId, title, content, requir
                     {examples.map(({ src, target }, i) => <p key={i}>{src} {target}</p>)}
                   </details>}
                 </div>
-                <Button disabled={!!states[defId]} onClick={() => add(defId)}>
-                  {states[defId] === 'added' ? '已加入' : states[defId] ? '加入中…' : '加入学习'}
+                <Button disabled={inLearning || !!states[defId]} onClick={() => add(defId)}>
+                  {inLearning || states[defId] === 'added' ? '已加入' : states[defId] ? '加入中…' : '加入学习'}
                 </Button>
               </div>
             ))}

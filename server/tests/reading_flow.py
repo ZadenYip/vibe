@@ -115,7 +115,7 @@ async def test_reading_flow(backend, model, origin, width):
     assert row.examples == EXAMPLES
     assert row.repetitions == 1 and row.rating == 4 and row.due > row.review_time
     assert 0 < row.reading_duration_seconds <= 60
-    assert row.lookup_count == row.new_sense_count == 1
+    assert row.lookup_count == 2 and row.new_sense_count == 1
     assert browser == {
         "studentId": row.student_id, "readingDurationSeconds": row.reading_duration_seconds,
         "lookupCount": row.lookup_count, "newSenseCount": row.new_sense_count,

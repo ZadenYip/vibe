@@ -105,7 +105,7 @@
 
 - `windowId` 为必填 UUID 字符串，由页面实例生成并保存在内存中。班级和任务由路径指定，学生身份取登录会话。
 - 「实际进入阅读」与只读详情分开；前端收到进入成功后，再开始正常心跳周期。状态处理、计时、成功响应和错误响应见[阅读计时](timing.md)。
-- 学生点击「查词典」时，请求体只传选中的拼写，例如 `{"word":"running"}`。响应类型为 `DictionaryLookup | null`。顶层保留实际命中的 `word`、音标 `phoneticSymbol` 和按词性分组的 `senses`，每条释义带 `defId`。原词与不同的原形都命中时再附加完整的原形词条，见[查词与建卡实现](#查词与建卡实现)。响应不包含学生的加入状态。
+- 学生点击「查词典」时，请求体只传选中的拼写，例如 `{"word":"running"}`。响应类型为 `DictionaryLookup | null`。顶层保留实际命中的 `word`、音标 `phoneticSymbol` 和按词性分组的 `senses`，每条释义带 `defId` 和布尔值 `inLearning`。原词与不同的原形都命中时再附加完整的原形词条，见[查词与建卡实现](#查词与建卡实现)。原词和原形都按当前登录学生与释义 ID 判断是否已有卡片，跨文章和班级共享该状态。
 - 学生点击某条释义的「加入学习」时，路径指定当前任务，请求体只传该条的 `defId`，例如 `{"defId": 5}`。后端从登录会话取得学生身份，从任务取得来源文章。首次加入时保存来源任务和文章；已有卡片时保留首次来源和计数。首次加入和重复加入均返回 `204 No Content`，响应体为空。前端收到 `204` 后仅将所点释义显示为「已加入」，其他释义保持原样。
 
 ### 任务详情
@@ -153,7 +153,7 @@
   "senses": [
     {
       "partOfSpeech": "",
-      "definitions": [{"defId": 3, "definition": {"src": "past of run", "target": "run 的过去式"}, "examples": []}]
+      "definitions": [{"defId": 3, "inLearning": false, "definition": {"src": "past of run", "target": "run 的过去式"}, "examples": []}]
     }
   ],
   "lemmaEntry": {
@@ -162,8 +162,8 @@
     "senses": [{
       "partOfSpeech": "verb",
       "definitions": [
-        {"defId": 4, "definition": {"src": "move quickly on foot", "target": "跑"}, "examples": []},
-        {"defId": 5, "definition": {"src": "manage a business", "target": "经营"}, "examples": []}
+        {"defId": 4, "inLearning": true, "definition": {"src": "move quickly on foot", "target": "跑"}, "examples": []},
+        {"defId": 5, "inLearning": false, "definition": {"src": "manage a business", "target": "经营"}, "examples": []}
       ]
     }]
   }
@@ -172,7 +172,7 @@
 
 查词结果的 `bre` 取英音，`ame` 取美音，缺失文本返回空字符串。例句与释义均使用 `src` 和 `target`。词性、释义和例句按各自 ID 升序排列。每次请求最多计一次，明确未命中返回 JSON `null` 并计一次，词典故障不计数。
 
-学生选择上例的「经营」时向 `:addToLearning` 提交 `{"defId":5}`。服务端从词典取得目标词 `run`，从任务取得文章。首次插入卡片时同步递增该任务的 `new_sense_count`。重复加入保留首次来源，首次和重复均返回空响应 `204`。客户端只更新当前结果中所点释义的状态，响应丢失时可以重试。
+学生选择上例的「经营」时向 `:addToLearning` 提交 `{"defId":5}`。服务端从词典取得目标词 `run`，从任务取得文章。首次插入卡片时同步递增该任务的 `new_sense_count`。重复加入保留首次来源，首次和重复均返回空响应 `204`。查词时 `inLearning` 为 `true` 的释义直接显示禁用的「已加入」。加入成功后立即更新所点释义，响应丢失时可以重新查词确认或重试。
 
 | HTTP | 处理 |
 | --- | --- |

@@ -13,15 +13,15 @@ const content = first + sentence + ' ' + bakery + ' They are running a cafe.'
 const run = {
   word: 'run', phoneticSymbol: { bre: '/rʌn/' },
   senses: [{ partOfSpeech: 'verb', definitions: [
-    { defId: 10, definition: { src: 'move quickly on foot', target: '跑，奔跑' }, examples: [] },
-    { defId: 11, definition: { src: 'manage a business', target: '经营，管理' },
+    { defId: 10, inLearning: false, definition: { src: 'move quickly on foot', target: '跑，奔跑' }, examples: [] },
+    { defId: 11, inLearning: false, definition: { src: 'manage a business', target: '经营，管理' },
       examples: [{ src: 'I run a shop.', target: '我经营一家商店。' }] },
   ] }],
 }
 const ran = {
   word: 'ran', phoneticSymbol: { bre: '/ræn/' },
   senses: [{ partOfSpeech: '', definitions: [
-    { defId: 12, definition: { src: 'past of run', target: 'run 的过去式' }, examples: [] },
+    { defId: 12, inLearning: false, definition: { src: 'past of run', target: 'run 的过去式' }, examples: [] },
   ] }],
   lemmaEntry: run,
 }
@@ -37,7 +37,7 @@ test('阅读原句问答（模拟接口）', async t => {
   const modal = page.getByRole('dialog', { name: '原句问答' })
   const input = page.getByLabel('你的问题')
   const questions = [], lookups = [], cards = [], errors = []
-  let failure, pending, lookup
+  let failure, pending, lookup, adding
   page.on('pageerror', cause => errors.push(cause.message))
   await page.route('**/*', async route => {
     const req = route.request()
@@ -58,10 +58,11 @@ test('阅读原句问答（模拟接口）', async t => {
       lookups.push(req.postDataJSON())
       if (lookup) return lookup(route)
       return route.fulfill({ json: { word: 'bank', phoneticSymbol: {}, senses: [
-        { partOfSpeech: 'n.', definitions: [{ defId: 9, definition: { target: '河岸' }, examples: [] }] },
+        { partOfSpeech: 'n.', definitions: [{ defId: 9, inLearning: cards.some(card => card.defId === 9), definition: { target: '河岸' }, examples: [] }] },
       ] } })
     }
     if (pathname === task + ':addToLearning') {
+      if (adding) await adding.promise
       cards.push(req.postDataJSON())
       return route.fulfill({ status: 204 })
     }
@@ -173,6 +174,16 @@ test('阅读原句问答（模拟接口）', async t => {
     await text.waitFor()
   })
 
+  await t.test('重新进入文章时按服务端记录禁用已加入的释义', async () => {
+    await select('bank')
+    await button('查词典').click()
+    await button('已加入').waitFor()
+    assert.ok(await button('已加入').isDisabled())
+    assert.equal(await button('加入学习').count(), 0)
+    assert.deepEqual(cards, [{ defId: 9 }])
+    await button('关闭').click()
+  })
+
   await t.test('关闭等待中的问答，重新选择后忽略之前的结果', async () => {
     failure = undefined
     pending = Promise.withResolvers()
@@ -235,11 +246,22 @@ test('阅读原句问答（模拟接口）', async t => {
     assert.equal(questions.at(-1).selection, 'ran')
     await button('关闭问答').click()
     const business = lemma.locator('.dictionary-row').filter({ hasText: '经营，管理' })
+    adding = Promise.withResolvers()
     await business.getByRole('button', { name: '加入学习' }).press('Enter')
+    await business.getByText('加入中…').waitFor()
+    await page.keyboard.press('Escape')
+    await dictionary.waitFor({ state: 'hidden' })
+    await select('ran')
+    await button('查词典').click()
+    assert.ok(await business.getByRole('button', { name: '加入中…' }).isDisabled())
+    adding.resolve()
+    adding = undefined
     await business.getByText('已加入').waitFor()
+    assert.ok(await business.getByRole('button', { name: '已加入' }).isDisabled())
     assert.equal(await dictionary.getByRole('button', { name: '加入学习' }).count(), 2)
     assert.deepEqual(cards.at(-1), { defId: 11 })
-    assert.deepEqual(lookups.slice(before), [{ word: 'ran' }])
+    assert.deepEqual(lookups.slice(before), [{ word: 'ran' }, { word: 'ran' }])
+    assert.equal(cards.filter(card => card.defId === 11).length, 1)
     await page.keyboard.press('Escape')
     await dictionary.waitFor({ state: 'hidden' })
   })
@@ -356,14 +378,20 @@ test('阅读原句问答（模拟接口）', async t => {
   for (const width of [390, 320]) {
     await t.test(`${width}px 双词条可跳转、展开例句并单独加入原词`, async () => {
       await page.setViewportSize({ width, height: 640 })
-      lookup = route => route.fulfill({ json: ran })
+      const saved = structuredClone(ran)
+      saved.lemmaEntry.senses[0].definitions[1].inLearning = true
+      saved.senses[0].definitions[0].inLearning = cards.some(card => card.defId === 12)
+      lookup = route => route.fulfill({ json: saved })
       await select('ran')
       await button('查词典').click()
       await checkGroups()
-      await original.getByRole('button', { name: '加入学习' }).click()
+      if (width === 390) await original.getByRole('button', { name: '加入学习' }).click()
       await original.getByText('已加入').waitFor()
       assert.deepEqual(cards.at(-1), { defId: 12 })
-      assert.equal(await lemma.getByRole('button', { name: '加入学习' }).count(), 2)
+      assert.ok(await original.getByRole('button', { name: '已加入' }).isDisabled())
+      assert.ok(await lemma.getByRole('button', { name: '已加入' }).isDisabled())
+      assert.equal(await lemma.getByRole('button', { name: '加入学习' }).count(), 1)
+      assert.equal(cards.filter(card => card.defId === 12).length, 1)
       await button('关闭').click()
     })
   }
