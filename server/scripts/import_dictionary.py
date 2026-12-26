@@ -8,6 +8,7 @@ import os
 from collections.abc import Iterable, Iterator
 from itertools import groupby
 from pathlib import Path
+from typing import LiteralString
 
 import psycopg
 
@@ -114,7 +115,7 @@ def checked_rows(path: Path) -> Iterator[tuple[int, tuple]]:
         raise ValueError("Empty dictionary file")
 
 
-STATEMENTS = {
+STATEMENTS: dict[int, LiteralString] = {
     0: """INSERT INTO words
         (word_id, spelling, entry_version, phonetic_bre, phonetic_ame, created_at, updated_at)
         VALUES (%s, %s, %s, %s, %s, %s, %s)
