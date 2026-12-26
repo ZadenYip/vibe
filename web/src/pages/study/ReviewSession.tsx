@@ -77,6 +77,7 @@ export default function ReviewSession() {
         {content.phonetic.bre && <>英 {content.phonetic.bre} </>}
         {content.phonetic.ame && <>美 {content.phonetic.ame}</>}
       </p>}
+      <ReviewExamples key={round} card={card} answer={answer} disabled={saving !== undefined || !!error} />
       {answer && <section>
         {content.partOfSpeech && <h3>{content.partOfSpeech}</h3>}
         {content.targetDefinition && <strong>{content.targetDefinition}</strong>}
@@ -84,7 +85,6 @@ export default function ReviewSession() {
         {!content.sourceDefinition && !content.targetDefinition && <p>暂无释义</p>}
         <ReviewHistoryButton card={card} disabled={!!saving || !!error} />
       </section>}
-      <ReviewExamples key={round} card={card} answer={answer} disabled={saving !== undefined || !!error} />
       <footer>
         {!answer ? <Button type="primary" onClick={() => setAnswer(true)}>查看答案</Button>
           : ratingLabels.map((label, i) =>

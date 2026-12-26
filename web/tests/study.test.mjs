@@ -378,6 +378,23 @@ test('学习概览与连续取卡（仅使用本地构建和模拟接口）', as
 
   for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: width === 1440 ? 900 : 640 })
+    await scenario(`${width}px 查看答案时英文例句保持原位，释义显示在例句下方`, '/study', async () => {
+      draw = withExamples()
+      await button('开始学习').click()
+      const english = page.locator('.example-english')
+      await english.waitFor()
+      const before = await english.boundingBox()
+      assert.equal(await page.locator('.study-word section').count(), 0)
+      await button('查看答案').press('Enter')
+      await visible(generatedExamples[0].translation)
+      await button('复习记录').waitFor()
+      assert.deepEqual(await english.boundingBox(), before)
+      const examples = await page.locator('.study-examples').boundingBox()
+      const definition = await page.locator('.study-word section').boundingBox()
+      assert.ok(definition.y >= examples.y + examples.height)
+      await checkLayout(page)
+    })
+
     await scenario(`${width}px 重新生成超时后保留旧例句，在原卡重试成功`, '/study', async () => {
       const requests = []
       const retry = Promise.withResolvers()

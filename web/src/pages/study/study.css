@@ -32,6 +32,8 @@
   .study-stats-values > :last-child { grid-column: 1 / -1; }
 }
 
+/* Revealing the answer can make the page tall enough to need a scrollbar. */
+:root:has(.study-word) { scrollbar-gutter: stable; }
 .study-word h2 { font-size: 40px; overflow-wrap: anywhere; }
 .study-word h2 + :is(div,section,footer) { margin-top: 16px; }
 .study-word section > * + * { display: block; margin-top: 8px; }
