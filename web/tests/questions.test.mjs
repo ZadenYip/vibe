@@ -198,12 +198,13 @@ test('阅读原句问答（模拟接口）', async t => {
       assert.equal(await modal.locator('.sentence-user').count(), 2)
       await layout()
       if (width === 1440) {
-        for (let i = 1; i <= 4; i++) {
+        for (let i = 1; i <= 10; i++) {
           await input.fill('追问 ' + i)
           await input.press('Enter')
           await replies.nth(i + 1).waitFor()
         }
-        assert.equal(questions.at(-1).history.length, 4)
+        assert.equal(questions.at(-1).history.length, 10)
+        assert.equal(questions.at(-1).history.at(-1).question, '追问 9')
         assert.equal(questions.at(-1).history[0].question, '那为什么不是跑步？')
       }
       await button('关闭问答').click()

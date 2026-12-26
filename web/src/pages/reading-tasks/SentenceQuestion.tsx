@@ -63,7 +63,7 @@ export default function SentenceQuestion({ classId, taskId, context, withinSente
     setDraft('')
     setError('')
     try {
-      const history = turns.slice(-4).map(turn => ({
+      const history = turns.slice(-10).map(turn => ({
         question: turn.question, answer: Array.from(turn.answer).slice(0, 1500).join(''),
       }))
       const result = await api.askSentence(classId, taskId, {

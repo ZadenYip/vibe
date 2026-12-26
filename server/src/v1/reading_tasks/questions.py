@@ -37,7 +37,7 @@ class SentenceQuestion(BaseModel):
     sentence: str = Field(min_length=1, max_length=600)
     selection: str = Field(min_length=1, max_length=600)
     question: str = Field(min_length=1, max_length=300)
-    history: list[SentenceTurn] = Field(default_factory=list, max_length=4)
+    history: list[SentenceTurn] = Field(default_factory=list, max_length=10)
 
 
 class SentenceAnswer(BaseModel):
