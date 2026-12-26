@@ -13,8 +13,9 @@ async function checkLayout(page) {
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
     await Promise.allSettled(dialogs.flatMap(el => el.getAnimations().map(a => a.finished)))
   })
-  await page.waitForFunction(() => [...document.querySelectorAll('.ant-modal:has(.ant-modal-footer)')]
-    .every(el => !el.clientWidth || Math.abs(el.getBoundingClientRect().width - el.offsetWidth) < 1))
+  await page.waitForFunction(() => [...document.querySelectorAll('.ant-modal')]
+    .every(el => !el.clientWidth || (!el.matches('[class*="ant-zoom-"]')
+      && Math.abs(el.getBoundingClientRect().width - el.offsetWidth) < 1)))
   const issues = await page.evaluate(() => {
     const errors = []
     if (document.documentElement.scrollWidth > innerWidth) errors.push('页面横向溢出')
