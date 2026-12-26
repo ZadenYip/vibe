@@ -137,7 +137,6 @@ export default function SentenceQuestion({ classId, taskId, context, withinSente
             loading={busy} disabled={busy || !draft.trim()} onClick={send} />
         </Flex>
       </div>
-      <div className="sentence-privacy">关闭即清空。AI 会收到原句、前后各最多 120 字及最近 4 轮问答，请勿输入个人信息。</div>
     </div>
   </Modal>
 }

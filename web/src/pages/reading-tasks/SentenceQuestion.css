@@ -100,8 +100,7 @@
 .sentence-composer:focus-within { border-color: var(--ant-color-primary); box-shadow: 0 0 0 2px var(--ant-color-primary-bg); }
 .sentence-composer textarea.ant-input { padding: 4px 0; font-size: 16px; margin-bottom: 4px; }
 .sentence-composer textarea.ant-input:focus { outline: none; box-shadow: none; border-color: transparent; }
-.sentence-hint, .sentence-privacy { color: var(--ant-color-text-secondary); font-size: 12px; }
-.sentence-privacy { text-align: center; text-wrap: balance; }
+.sentence-hint { color: var(--ant-color-text-secondary); font-size: 12px; }
 
 @media (max-width: 576px) {
   .sentence-modal .ant-modal-container { padding: 16px; }
