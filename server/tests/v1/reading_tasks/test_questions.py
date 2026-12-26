@@ -61,11 +61,22 @@ async def provider(monkeypatch, no_external_model):
     chat.model.cache_clear()
 
 
+async def test_sol_medium_reasoning_request(monkeypatch, provider):
+    monkeypatch.setenv("OPENAI_MODEL", "gpt-6.2-sol")
+    monkeypatch.setenv("OPENAI_REASONING_EFFORT", "medium")
+    reply = await chat.model().ainvoke("Test")
+    assert reply.text.strip() == "河岸。"
+    assert provider[0]["model"] == "gpt-6.2-sol"
+    assert provider[0]["reasoning_effort"] == "medium"
+    assert provider[0]["max_completion_tokens"] == 4096
+
+
 async def test_question_uses_bounded_context_without_counting_lookup(backend, reader, provider):
     result = await backend.client.post(URL, json=BODY)
     assert result.status_code == 200, result.text
     assert result.json() == {"answer": "河岸。"}
     assert len(provider) == 1 and provider[0]["model"] == "test-model"
+    assert "reasoning_effort" not in provider[0]
     system, prompt = provider[0]["messages"]
     assert system["role"] == "system" and prompt["role"] == "user"
     assert json.loads(prompt["content"]) == {

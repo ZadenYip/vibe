@@ -209,6 +209,8 @@
 
 服务端需配置 [server/.env.example](../../server/.env.example) 中的 `OPENAI_MODEL`、`OPENAI_BASE_URL` 和 `OPENAI_API_KEY`。任一项为空时不调用模型，查词和加入学习仍可使用。
 
+原句问答、例句生成和例句复核共用模型。以 GPT-6.2 Sol 中度推理为例，在 `server/.env` 设置 `OPENAI_MODEL=gpt-6.2-sol` 和 `OPENAI_REASONING_EFFORT=medium`，修改后重启后端。推理强度留空时不传该参数，输出上限为 768 个 token。指定推理强度后，推理和答案共用 4096 个 token 的上限。
+
 | HTTP | 处理 |
 | --- | --- |
 | 401 / 403 | 未登录或当前用户不是学生 |

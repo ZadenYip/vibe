@@ -125,7 +125,7 @@ async def app_backend(
 
 @pytest.fixture
 def no_external_model(monkeypatch):
-    for name in ("OPENAI_MODEL", "OPENAI_API_KEY", "OPENAI_BASE_URL", "EXAMPLES_REVIEW"):
+    for name in ("OPENAI_MODEL", "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_REASONING_EFFORT", "EXAMPLES_REVIEW"):
         monkeypatch.delenv(name, raising=False)
 
 

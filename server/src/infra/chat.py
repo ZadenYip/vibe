@@ -12,7 +12,11 @@ def configured() -> bool:
 def model() -> ChatOpenAI:
     if not configured():
         raise ValueError("Missing model configuration")
+    effort = os.getenv("OPENAI_REASONING_EFFORT", "").strip() or None
     return ChatOpenAI(
         model=os.environ["OPENAI_MODEL"].strip(), base_url=os.environ["OPENAI_BASE_URL"].strip(),
-        timeout=20, max_retries=0, max_tokens=768,
+        reasoning_effort=effort,
+        # Reasoning tokens share the completion budget with the answer.
+        max_completion_tokens=4096 if effort else 768,
+        timeout=20, max_retries=0,
     )
