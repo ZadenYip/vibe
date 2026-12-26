@@ -136,6 +136,7 @@ export type ReviewHistory = {
   recentReviews: { reviewTime: string; rating: 1 | 2 | 3 | 4; durationMs: number }[]
 }
 export type SentenceContext = { start: number; sentence: string; selection: string }
+export type SentenceTurn = { question: string; answer: string }
 
 export const api = {
   generateExamples: (cardId: number, regenerate: boolean, signal: AbortSignal) =>
@@ -149,7 +150,7 @@ export const api = {
     request<StudyStatistics>('/study/statistics', 'GET', undefined, 15000, signal),
   reviewHistory: (cardId: number, signal: AbortSignal) =>
     request<ReviewHistory>(`/study/cards/${cardId}/reviewHistory`, 'GET', undefined, 15000, signal),
-  askSentence: (classId: number, taskId: number, body: SentenceContext & { question: string }, signal: AbortSignal) =>
+  askSentence: (classId: number, taskId: number, body: SentenceContext & { question: string; history?: SentenceTurn[] }, signal: AbortSignal) =>
     request<{ answer: string }>(`/classes/${classId}/readingTasks/${taskId}:askSentence`, 'POST', body, 30_000, signal),
   lookupWord: (classId: number, taskId: number, word: string) =>
     request<DictionaryLookup | null>(`/classes/${classId}/readingTasks/${taskId}:lookupWord`, 'POST', { word }, 15_000),

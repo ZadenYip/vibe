@@ -37,7 +37,7 @@ test('阅读原句问答（模拟接口）', async t => {
   const modal = page.getByRole('dialog', { name: '原句问答' })
   const input = page.getByLabel('你的问题')
   const questions = [], lookups = [], cards = [], errors = []
-  let failure, pending, lookup, adding
+  let failure, pending, lookup, adding, reply
   page.on('pageerror', cause => errors.push(cause.message))
   await page.route('**/*', async route => {
     const req = route.request()
@@ -71,7 +71,7 @@ test('阅读原句问答（模拟接口）', async t => {
       questions.push(question)
       if (failure) return route.fulfill({ status: failure.status, json: { detail: failure } })
       if (pending) await pending.promise
-      return route.fulfill({ json: { answer: question.selection === 'ran' ? bakeryAnswer : answer } })
+      return route.fulfill({ json: { answer: reply ?? (question.selection === 'ran' ? bakeryAnswer : answer) } })
     }
     const file = req.isNavigationRequest() ? '/index.html' : pathname
     if (!/^\/(index\.html|favicon\.svg|assets\/[\w.-]+)$/.test(file)) return route.abort()
@@ -102,6 +102,14 @@ test('阅读原句问答（模拟接口）', async t => {
         if (box.left < 0 || box.right > innerWidth || parseFloat(getComputedStyle(el).fontSize) < 12) {
           issues.push(el.textContent)
         }
+      }
+      const dialog = document.querySelector('.sentence-modal')
+      if (dialog) {
+        const box = dialog.getBoundingClientRect()
+        if (box.left < 12 || box.right > innerWidth - 12 || box.top < 8 || box.bottom > innerHeight - 8)
+          issues.push('问答窗口贴边')
+        const log = dialog.querySelector('.sentence-messages')
+        if (log.scrollWidth > log.clientWidth) issues.push('对话横向溢出')
       }
       const panel = document.querySelector('.dictionary-popover')
       if (panel) {
@@ -134,7 +142,7 @@ test('阅读原句问答（模拟接口）', async t => {
     await input.fill(' 为什么是河岸？ ')
     pending = Promise.withResolvers()
     await input.press('Control+Enter')
-    await modal.locator('.ant-btn-loading').getByText('正在回答').waitFor()
+    await modal.getByText('正在回答…').waitFor()
     await input.press('Control+Enter')
     pending.resolve()
     await modal.getByText(answer, { exact: false }).waitFor()
@@ -145,7 +153,81 @@ test('阅读原句问答（模拟接口）', async t => {
     await modal.waitFor({ state: 'hidden' })
   })
 
+  for (const width of [1440, 390, 320]) {
+    await t.test(`${width}px 连续追问、Markdown 排版、失败重试和关闭清空`, async () => {
+      await page.setViewportSize({ width, height: width === 1440 ? 900 : 640 })
+      const open = async () => {
+        await select('ran')
+        await button('查词典').click()
+        await button('原句问答').click()
+        await modal.locator('.sentence-source mark').waitFor()
+        assert.equal(await modal.locator('.sentence-source mark').textContent(), 'ran')
+      }
+      lookup = route => route.fulfill({ json: ran })
+      const start = questions.length
+      const replies = modal.locator('.sentence-answer')
+      await open()
+      await layout()
+      await button('解释含义').click()
+      assert.equal(questions.length, start)
+      assert.ok((await input.inputValue()).includes('ran'))
+      await input.fill('这里的 run 是什么意思？')
+      await input.press('Shift+Enter')
+      assert.ok((await input.inputValue()).includes('\n'))
+      reply = '这里的 **run** 是“经营、运营”的意思。**He ran a bakery** 可理解为“他经营一家面包店”。\n\n- **ran** 是过去式\n- a bakery 是宾语'
+      await input.press('Enter')
+      await replies.locator('strong').first().waitFor()
+      assert.equal(await replies.locator('strong').first().textContent(), 'run')
+      assert.equal(await replies.locator('li').count(), 2)
+      assert.ok(!(await replies.textContent()).includes('**'))
+      assert.equal(await input.inputValue(), '')
+      assert.ok(!('history' in questions.at(-1)))
+      const previous = { question: questions.at(-1).question, answer: reply }
+      await input.fill('那为什么不是跑步？')
+      failure = { status: 503, message: '暂时无法回答' }
+      await button('发送问题').click()
+      await modal.getByText(failure.message).waitFor()
+      assert.equal(await replies.count(), 1)
+      assert.equal(await input.inputValue(), '那为什么不是跑步？')
+      failure = undefined
+      reply = '这里有宾语。\n\n> run a bakery\n\n[参考](https://example.com) ![图片](https://example.com/pic) <b>文本</b>'
+      await input.press('Control+Enter')
+      await replies.nth(1).locator('blockquote').waitFor()
+      assert.deepEqual(questions.at(-1).history, [previous])
+      assert.equal(await replies.locator('img, a, b').count(), 0)
+      assert.equal(await modal.locator('.sentence-user').count(), 2)
+      await layout()
+      if (width === 1440) {
+        for (let i = 1; i <= 4; i++) {
+          await input.fill('追问 ' + i)
+          await input.press('Enter')
+          await replies.nth(i + 1).waitFor()
+        }
+        assert.equal(questions.at(-1).history.length, 4)
+        assert.equal(questions.at(-1).history[0].question, '那为什么不是跑步？')
+      }
+      await button('关闭问答').click()
+      await modal.waitFor({ state: 'hidden' })
+      await button('原句问答').click()
+      await input.waitFor()
+      assert.equal(await replies.count(), 0)
+      assert.equal(await input.inputValue(), '')
+      assert.equal(await modal.locator('.sentence-user').count(), 0)
+      await input.fill('重新提问')
+      await input.press('Enter')
+      await replies.first().waitFor()
+      assert.ok(!('history' in questions.at(-1)))
+      await page.keyboard.press('Escape')
+      await modal.waitFor({ state: 'hidden' })
+      await button('关闭').click()
+      reply = undefined
+      lookup = undefined
+    })
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+
   await t.test('词典内提问失败可保留输入，返回词典仍能加入学习', async () => {
+    const before = lookups.length
     await select('bank')
     await button('查词典').click()
     await button('加入学习').waitFor()
@@ -160,7 +242,7 @@ test('阅读原句问答（模拟接口）', async t => {
     await button('关闭问答').click()
     await button('加入学习').click()
     await button('已加入').waitFor()
-    assert.deepEqual(lookups, [{ word: 'bank' }])
+    assert.deepEqual(lookups.slice(before), [{ word: 'bank' }])
     assert.deepEqual(cards, [{ defId: 9 }])
     await button('关闭').click()
     await page.getByRole('dialog').waitFor({ state: 'hidden' })
@@ -191,7 +273,7 @@ test('阅读原句问答（模拟接口）', async t => {
     await button('原句问答').click()
     await input.fill('主语是什么？')
     await button('发送问题').click()
-    await modal.locator('.ant-btn-loading').getByText('正在回答').waitFor()
+    await modal.getByText('正在回答…').waitFor()
     await button('关闭问答').click()
     await select('left the bank')
     await button('原句问答').click()

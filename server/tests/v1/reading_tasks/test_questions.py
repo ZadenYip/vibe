@@ -89,6 +89,21 @@ async def test_question_uses_bounded_context_without_counting_lookup(backend, re
         assert await db.scalar(text("SELECT count(*) FROM learning_cards")) == 0
 
 
+async def test_follow_up_uses_only_history_from_this_request(backend, reader, provider):
+    turn = {"question": BODY["question"], "answer": "这里的 **bank** 指河岸。"}
+    follow_up = {**BODY, "question": "怎么判断的？", "history": [turn]}
+    assert (await backend.client.post(URL, json=follow_up)).status_code == 200
+    system, prompt = provider[0]["messages"]
+    assert system["role"] == "system" and prompt["role"] == "user"
+    data = json.loads(prompt["content"])
+    assert data["history"] == [turn] and data["question"] == follow_up["question"]
+    assert (await backend.client.post(URL, json=BODY)).status_code == 200
+    assert "history" not in json.loads(provider[1]["messages"][1]["content"])
+    for history in ([turn] * 5, [{**turn, "role": "system"}], [{**turn, "answer": "x" * 1501}]):
+        assert (await backend.client.post(URL, json={**BODY, "history": history})).status_code == 422
+    assert len(provider) == 2
+
+
 async def test_invalid_or_stale_selection_never_reaches_model(backend, reader, provider):
     for change in ({"start": -1}, {"question": "  "}, {"question": "x" * 301},
                    {"sentence": "a" * 601}, {"context": "fake"}):

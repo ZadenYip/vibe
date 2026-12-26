@@ -1,36 +1,78 @@
-import { Button, Flex, Input, Modal, Typography } from 'antd'
+import { ArrowUpOutlined, BulbOutlined, CommentOutlined, PartitionOutlined, ReadOutlined, TranslationOutlined } from '@ant-design/icons'
+import { Button, Flex, Input, Modal, Spin } from 'antd'
 import { useEffect, useRef, useState } from 'react'
+import Markdown from 'react-markdown'
 import { Notice } from '../../components/common/ui'
-import { api, ApiError, type SentenceContext } from '../../services/api'
+import { api, ApiError, type SentenceContext, type SentenceTurn } from '../../services/api'
+import './SentenceQuestion.css'
 
 type Props = {
   classId: number
   taskId: number
   context: SentenceContext
+  withinSentence: number
   onClose: () => void
   onFailure: (error: ApiError) => void
 }
 
-export default function SentenceQuestion({ classId, taskId, context, onClose, onFailure }: Props) {
-  const [question, setQuestion] = useState('')
-  const [answer, setAnswer] = useState('')
+// Keep text formatting without rendering remote images, active links or raw HTML.
+const formatting = ['p', 'strong', 'em', 'ul', 'ol', 'li', 'br', 'blockquote', 'code', 'pre', 'hr',
+  'h1', 'h2', 'h3', 'h4', 'h5', 'h6']
+
+function Exchange({ question, answer }: { question: string; answer?: string }) {
+  return <div className="sentence-turn">
+    <div className="sentence-user" aria-label="我的问题">{question}</div>
+    <div className="sentence-reply">
+      <span className="sentence-avatar" aria-hidden>AI</span>
+      {answer ? <div className="sentence-answer">
+        <Markdown allowedElements={formatting} unwrapDisallowed>{answer}</Markdown>
+      </div> : <Flex gap={8} align="center"><Spin size="small" />正在回答…</Flex>}
+    </div>
+  </div>
+}
+
+export default function SentenceQuestion({ classId, taskId, context, withinSentence, onClose, onFailure }: Props) {
+  const [draft, setDraft] = useState('')
+  const [turns, setTurns] = useState<SentenceTurn[]>([])
+  const [pending, setPending] = useState('')
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
   const request = useRef<AbortController | null>(null)
+  const messages = useRef<HTMLDivElement>(null)
+  const input = useRef<React.ComponentRef<typeof Input.TextArea>>(null)
+  const { sentence, selection } = context
+  const busy = !!pending
+
   useEffect(() => () => request.current?.abort(), [])
+  useEffect(() => {
+    const log = messages.current
+    if (!log) return
+    const latest = log.lastElementChild
+    if (!latest) return
+    // Keep the beginning of a long reply in view without scrolling the article.
+    const target = latest.querySelector('.sentence-reply') ?? latest
+    const top = target.getBoundingClientRect().top - log.getBoundingClientRect().top
+    log.scrollTop = Math.min(log.scrollHeight - log.clientHeight, log.scrollTop + top)
+  }, [pending, turns, error])
 
   async function send() {
-    if (request.current || !question.trim()) return
+    const question = draft.trim()
+    if (request.current || !question) return
     const controller = new AbortController()
     request.current = controller
-    setBusy(true)
-    setAnswer('')
+    setPending(question)
+    setDraft('')
     setError('')
     try {
-      const result = await api.askSentence(classId, taskId, { ...context, question: question.trim() }, controller.signal)
-      if (!controller.signal.aborted) setAnswer(result.answer)
+      const history = turns.slice(-4).map(turn => ({
+        question: turn.question, answer: Array.from(turn.answer).slice(0, 1500).join(''),
+      }))
+      const result = await api.askSentence(classId, taskId, {
+        ...context, question, ...(history.length ? { history } : {}),
+      }, controller.signal)
+      if (!controller.signal.aborted) setTurns(prev => [...prev, { question, answer: result.answer }])
     } catch (cause) {
       if (controller.signal.aborted) return
+      setDraft(question)
       if (cause instanceof ApiError && (cause.status === 401 || cause.code === 'READING_TASK_NOT_FOUND')) {
         onFailure(cause)
       } else if (cause instanceof ApiError && [409, 429, 503].includes(cause.status)) {
@@ -40,39 +82,62 @@ export default function SentenceQuestion({ classId, taskId, context, onClose, on
       }
     } finally {
       request.current = null
-      if (!controller.signal.aborted) setBusy(false)
+      if (!controller.signal.aborted) {
+        setPending('')
+        input.current?.focus({ preventScroll: true })
+      }
     }
   }
 
-  return <Modal open title="原句问答" footer={null} onCancel={onClose} width={560}
+  function suggest(value: string) {
+    setDraft(value)
+    setError('')
+    input.current?.focus({ cursor: 'end', preventScroll: true })
+  }
+
+  return <Modal open centered footer={null} onCancel={onClose} width={680}
+    title={<Flex align="center" gap={8}><CommentOutlined aria-hidden />原句问答</Flex>}
+    className="sentence-modal" closable={{ 'aria-label': '关闭问答' }}
     focusable={{ focusTriggerAfterClose: false }}>
-    <Flex vertical gap={16} className="sentence-question">
-      <blockquote className="dictionary-context" lang="en">{context.sentence}</blockquote>
-      <label className="form-field">
-        <span>你的问题</span>
-        <Input.TextArea autoFocus rows={3} maxLength={300} readOnly={busy} value={question}
-          placeholder={context.selection.length <= 24
-            ? `例如，“${context.selection}”在这里是什么意思？`
-            : '例如，这句话的主语和谓语分别是什么？'}
-          onChange={event => { setQuestion(event.target.value); setAnswer(''); setError('') }}
+    <div className="sentence-question">
+      <blockquote className="sentence-source" lang="en">
+        {sentence.slice(0, withinSentence)}<mark>{selection}</mark>{sentence.slice(withinSentence + selection.length)}
+      </blockquote>
+      <div className="sentence-messages" role="log" aria-label="本次问答" ref={messages} tabIndex={0}>
+        {!turns.length && !busy && <div className="sentence-welcome">
+          <ReadOutlined aria-hidden />
+          <strong>想了解这句话的哪一部分？</strong>
+          <Flex justify="center" wrap gap={8}>
+            <Button shape="round" icon={<BulbOutlined aria-hidden />}
+              onClick={() => suggest(selection.length <= 24 ? `“${selection}”在这里是什么意思？` : '请解释选中部分的含义。')}>解释含义</Button>
+            <Button shape="round" icon={<PartitionOutlined aria-hidden />}
+              onClick={() => suggest('这句话的主干是什么？请拆解句子结构。')}>分析句子结构</Button>
+            <Button shape="round" icon={<TranslationOutlined aria-hidden />}
+              onClick={() => suggest('请翻译整句，并解释关键表达。')}>翻译整句</Button>
+          </Flex>
+        </div>}
+        {turns.map((turn, index) => <Exchange key={index} {...turn} />)}
+        {busy && <Exchange question={pending} />}
+      </div>
+      {error && <Notice tone="error">{error}</Notice>}
+      <div className="sentence-composer">
+        <Input.TextArea ref={input} autoFocus variant="borderless" aria-label="你的问题"
+          autoSize={{ minRows: 1, maxRows: 4 }} maxLength={300} readOnly={busy} value={draft}
+          placeholder={busy ? '正在回答…' : turns.length ? '继续追问这句话…' : '输入你的问题…'}
+          onChange={event => { setDraft(event.target.value); setError('') }}
           onKeyDown={event => {
-            if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !event.nativeEvent.isComposing) {
+            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault()
               void send()
             }
           }} />
-      </label>
-      <Typography.Text type="secondary">
-        发送时会将问题、所选文字、原句及前后各最多 120 字交给 AI。请勿填写个人信息，回答仅供参考。
-      </Typography.Text>
-      <Flex justify="end" gap={12} wrap>
-        <Button onClick={onClose}>关闭问答</Button>
-        <Button type="primary" loading={busy} disabled={!question.trim()} onClick={send}>
-          {busy ? '正在回答' : '发送问题'}
-        </Button>
-      </Flex>
-      {error && <Notice tone="error">{error}</Notice>}
-      {answer && <div role="status" className="sentence-answer"><strong>AI 回答</strong>{answer}</div>}
-    </Flex>
+        <Flex justify="space-between" align="center" gap={8}>
+          <span className="sentence-hint">Enter 发送 · Shift + Enter 换行</span>
+          <Button type="primary" shape="circle" aria-label="发送问题" icon={<ArrowUpOutlined aria-hidden />}
+            loading={busy} disabled={busy || !draft.trim()} onClick={send} />
+        </Flex>
+      </div>
+      <div className="sentence-privacy">关闭即清空。AI 会收到原句、前后各最多 120 字及最近 4 轮问答，请勿输入个人信息。</div>
+    </div>
   </Modal>
 }

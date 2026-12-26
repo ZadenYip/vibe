@@ -36,8 +36,14 @@ def model(backend, monkeypatch):
             assert data["selection"] == "bank"
             assert data["sentence"] == "We rested on the bank of the river."
             assert data["before"].endswith("five. ")
-            assert data["question"] == "这里的 bank 是什么意思？"
-            return SimpleNamespace(text="这里的 bank 指河岸，of the river 是线索。")
+            first = "这里的 bank 是什么意思？"
+            answer = "这里的 **bank** 指河岸，of the river 是线索。"
+            if data["question"] == first:
+                assert "history" not in data
+                return SimpleNamespace(text=answer)
+            assert data["question"] == "为什么不是银行？"
+            assert data["history"] == [{"question": first, "answer": answer}]
+            return SimpleNamespace(text="**of the river** 表明这是河流的一部分。")
         assert data["word"] == "bank" and data["targetDefinition"] == "河岸"
         if instruction == simple_examples.GENERATE:
             return SimpleNamespace(text=json.dumps({"examples": EXAMPLES}))
@@ -88,7 +94,7 @@ async def test_reading_flow(backend, model, origin, width):
     )
     assert run.returncode == 0, run.stderr
     browser = json.loads(run.stdout)
-    assert model.ainvoke.await_count == 3
+    assert model.ainvoke.await_count == 4
     async with backend.engine.connect() as db:
         result = await db.execute(text("""
             SELECT t.login_id AS teacher, s.login_id AS student, c.name AS class_name,

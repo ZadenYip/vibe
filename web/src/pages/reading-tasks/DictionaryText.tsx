@@ -64,7 +64,7 @@ export default function DictionaryText({ classId, taskId, title, content, requir
   const version = useRef(0)
   const [selection, setSelection] = useState<SelectionAnchor>()
   const [open, setOpen] = useState(false)
-  const [question, setQuestion] = useState<SentenceContext>()
+  const [question, setQuestion] = useState<{ context: SentenceContext; withinSentence: number }>()
   const [entry, setEntry] = useState<DictionaryLookup | null>()
   const [message, setMessage] = useState('')
   const [states, setStates] = useState<Record<number, 'pending' | 'added'>>({})
@@ -132,9 +132,9 @@ export default function DictionaryText({ classId, taskId, title, content, requir
 
   function ask() {
     if (!selection) return
-    const { offset, sentence, selection: selected } = sentenceContext(content, selection.range)
+    const { offset, sentence, selection: selected, withinSentence } = sentenceContext(content, selection.range)
     // The DOM counts UTF-16 units, the API counts Unicode code points.
-    setQuestion({ start: Array.from(content.slice(0, offset)).length, sentence, selection: selected })
+    setQuestion({ withinSentence, context: { start: Array.from(content.slice(0, offset)).length, sentence, selection: selected } })
   }
 
   function openSelection() {
@@ -274,7 +274,7 @@ export default function DictionaryText({ classId, taskId, title, content, requir
   </div>
 
   return <>
-    {question && <SentenceQuestion context={question} classId={classId} taskId={taskId}
+    {question && <SentenceQuestion {...question} classId={classId} taskId={taskId}
       onFailure={onFailure} onClose={() => {
         setQuestion(undefined)
         if (!open) closeDictionary()
