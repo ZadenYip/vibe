@@ -249,22 +249,29 @@ export default function DictionaryText({ classId, taskId, title, content, requir
           {item.phoneticSymbol.bre && <p>英 {item.phoneticSymbol.bre}</p>}
           {item.phoneticSymbol.ame && <p>美 {item.phoneticSymbol.ame}</p>}
           {item.senses.length === 0 && <p>暂无释义</p>}
-          {item.senses.map((group, index) => <div key={group.definitions[0]?.defId ?? `empty-${index}`}>
+          {item.senses.map((group, index) => <div className="dictionary-group"
+            key={group.definitions[0]?.defId ?? `empty-${index}`}>
             {group.partOfSpeech && <strong className="dictionary-pos">{group.partOfSpeech}</strong>}
+            {!group.definitions.length && <p className="dictionary-empty">暂无释义</p>}
             {group.definitions.map(({ defId, inLearning, definition, examples }) => (
               <div className="dictionary-row" key={defId}>
-                <div>
-                  {definition.src && <p>{definition.src}</p>}
-                  {definition.target && <p>{definition.target}</p>}
+                <div className="dictionary-definition">
+                  {definition.src && <p lang="en">{definition.src}</p>}
+                  {definition.target && <p lang="zh-CN">{definition.target}</p>}
                   {!definition.src && !definition.target && <p>暂无释义</p>}
-                  {examples.length > 0 && <details>
-                    <summary>例句（{examples.length}）</summary>
-                    {examples.map(({ src, target }, i) => <p key={i}>{src} {target}</p>)}
-                  </details>}
                 </div>
                 <Button disabled={inLearning || !!states[defId]} onClick={() => add(defId)}>
                   {inLearning || states[defId] === 'added' ? '已加入' : states[defId] ? '加入中…' : '加入学习'}
                 </Button>
+                {examples.length > 0 && <details>
+                  <summary>例句（{examples.length}）</summary>
+                  <ol className="dictionary-examples">
+                    {examples.map(({ src, target }, i) => <li key={i}>
+                      <p lang="en">{src}</p>
+                      {target && <p lang="zh-CN">{target}</p>}
+                    </li>)}
+                  </ol>
+                </details>}
               </div>
             ))}
           </div>)}

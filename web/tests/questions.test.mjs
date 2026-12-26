@@ -307,6 +307,56 @@ test('阅读原句问答（模拟接口）', async t => {
     await layout()
   }
 
+  for (const width of [1440, 390, 320]) {
+    await t.test(`${width}px 词性分框、释义分隔和双语例句换行`, async () => {
+      await page.setViewportSize({ width, height: width === 1440 ? 900 : 640 })
+      const entry = structuredClone(run)
+      entry.senses[0].definitions[0].examples = [
+        { src: 'She runs along the river before going to work every morning.', target: '她每天早晨沿着河边跑步，然后去上班。' },
+        { src: 'Run to the gate.', target: '跑到门口去。' },
+        { src: 'The dog ran ahead.', target: '小狗跑到了前面。' },
+        { src: 'We ran home.', target: '我们跑回家。' },
+        { src: 'The children ran outside.', target: '孩子们跑到了外面。' },
+        { src: 'I ran to catch the train.', target: '我跑着去赶火车。' },
+        { src: 'Can you run faster?', target: '你能跑得更快吗？' },
+        { src: 'They ran all the way.', target: '' },
+      ]
+      entry.senses.push({ partOfSpeech: 'noun', definitions: [
+        { defId: 13, inLearning: false, definition: { src: 'an act of running', target: '跑步' }, examples: [] },
+      ] })
+      lookup = route => route.fulfill({ json: entry })
+      await select('running')
+      await button('查词典').click()
+      const groups = dictionary.locator('.dictionary-group')
+      await groups.last().getByText('noun').waitFor()
+      await layout()
+      assert.deepEqual(await groups.locator('.dictionary-pos').allTextContents(), ['verb', 'noun'])
+      assert.equal(await groups.count(), 2)
+      const rows = groups.first().locator('.dictionary-row')
+      assert.equal(await rows.count(), 2)
+      assert.equal(await rows.nth(1).evaluate(el => getComputedStyle(el).borderTopWidth), '1px')
+      assert.ok(await groups.evaluateAll(els => els.every(el => getComputedStyle(el).borderWidth === '1px')))
+      const summary = rows.first().locator('summary')
+      await summary.press('Enter')
+      const items = rows.first().locator('.dictionary-examples li')
+      await items.first().waitFor()
+      assert.equal(await items.count(), 8)
+      assert.equal(await items.last().locator('p').count(), 1)
+      assert.ok(await items.evaluateAll(els => els.slice(0, -1).every(el => {
+        const en = el.querySelector('[lang=en]').getBoundingClientRect()
+        const zh = el.querySelector('[lang=zh-CN]').getBoundingClientRect()
+        return zh.top >= en.bottom + 4 && zh.left === en.left
+      })))
+      await layout()
+      await summary.press('Enter')
+      await items.first().waitFor({ state: 'hidden' })
+      await button('关闭').click()
+      await dictionary.waitFor({ state: 'hidden' })
+      lookup = undefined
+    })
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+
   await t.test('双命中按拼写分组，原句问答保留 ran，按选中的 run 义项建卡', async () => {
     const before = lookups.length
     const wait = Promise.withResolvers()

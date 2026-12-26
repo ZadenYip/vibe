@@ -22,7 +22,7 @@
 
 ## 查词与加入学习
 
-- 悬浮词典参考 [EnLangMemo 词典组件](https://github.com/ZadenYip/EnLangMemo/tree/main/client/src/app/shared/dictionary)。浮窗标题保留选词，正文摘录高亮该词，过长的句子截取附近内容。下方展示英美音标和按词性分组的释义。每条释义单独展示原文和可用的译文，有例句时可展开查看例句及其译文。
+- 悬浮词典参考 [EnLangMemo 词典组件](https://github.com/ZadenYip/EnLangMemo/tree/main/client/src/app/shared/dictionary)。浮窗标题保留选词，正文摘录高亮该词，过长的句子截取附近内容。下方展示英美音标，每个词性组用浅灰圆角框围住，组内各释义用细线分隔。展开例句后按序号展示，每句英文下方另起一行显示中文，缺少译文时仅显示英文。
 - 词典的 `senses[]` 按词性分组，组内每个 `definitions[]` 元素对应一张释义卡。学生点击「加入学习」后，`learning_cards.sense_id` 保存所选释义的 `defId`，即词典整数主键 `definitions.def_id`。用户提供的 RN 样例中，选择「注册护士」保存 1，选择「英国皇家海军」保存 2。
 - 词性组按 `pose_id` 升序、组内释义按 `def_id` 升序、每条释义的例句按 `exp_id` 升序展示。字段关联见[词典四表与字段映射](data-model.md#词典四表与字段映射)。
 - 学生选中正文里的单词，点击「查词典」才发起查询。也可聚焦正文后用左右方向键选词，按 Enter 查询。换词后需再次确认查词，旧查询的迟到响应不会覆盖新结果。按 Esc 或点击「关闭」可返回正文。
