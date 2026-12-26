@@ -1,16 +1,16 @@
 # 阅读任务模块
 
-更新日期：2026-12-24
+更新于 2026-12-26
 
 第一次亲自操作请打开[用户验收指南](reading-tasks/user-acceptance.md)，按师生顺序走一遍。集中验收用[完整 47 项清单](reading-tasks/manual-acceptance.md)记录结果。开发进度和测试证据见[阅读任务交接](reading-tasks/handoff.md#本轮交接)。
 
-老师在班级发布阅读任务，学生打开任务查看要求，点击「开始阅读」后加载正文并计时。学生可以选词查词典，按释义加入学习，在个人学习页翻卡并评分。[师生主流程联调](reading-tasks/handoff.md#师生主流程联调)已使用隔离库和模拟模型跑通。真实模型、完整词库和手工验收仍待完成。
+老师在班级发布阅读任务，学生打开任务查看要求，点击「开始阅读」后加载正文并计时。学生可以选词查词典，按释义加入学习，在个人学习页翻卡并评分。[师生主流程联调](reading-tasks/handoff.md#师生主流程联调)已使用隔离库和模拟模型跑通。用户正在手工验收，完整词库后置。
 
 <a name="51-下次从这里继续"></a>
 
 ## 下次从这里继续
 
-**任务书八项基本功能均有实现。** 开题报告四个重点用例已有自动化验证记录。下一步等用户指定模型和测试材料后，按[交接文档](reading-tasks/handoff.md#新会话从哪里开始)联调真实问答与例句生成。
+**任务书八项基本功能均有实现。** 开题报告四个重点用例已有自动化验证记录。继续验收时先看[本轮交接](reading-tasks/handoff.md#下次验收从哪里继续)，优先复测翻面位置、词典排版和临时问答。
 
 [个人资料与昵称](reading-tasks/handoff.md#个人资料与昵称)已实现。师生可以从顶部导航修改自己的昵称，登录 ID 和角色保持不变。
 
@@ -24,7 +24,7 @@
 
 学生班级详情已展示[本班累计新增释义数](reading-tasks/handoff.md#班级新增学习释义总数)。复习时翻面后可查看[当前义项的复习记录](reading-tasks/review.md#查看当前义项的复习记录)，同词不同义的进度分开显示。
 
-本地分支已支持[师生注册与邀请入班](reading-tasks/api.md#师生注册与邀请入班)。普通注册可选择学生或教师，邀请入班仍限定学生。退班、删班、[原句问答](reading-tasks/api.md#原句问答)和[按义项生成简单例句](reading-tasks/review.md#按义项生成简单例句)已实现。模型配置按用户要求留空，手工验收统一留到之后进行。详见[最新交接](reading-tasks/handoff.md#本轮交接)。
+本地分支已支持[师生注册与邀请入班](reading-tasks/api.md#师生注册与邀请入班)。普通注册可选择学生或教师，邀请入班仍限定学生。退班、删班、[原句问答](reading-tasks/api.md#原句问答)和[按义项生成简单例句](reading-tasks/review.md#按义项生成简单例句)已实现。本机已配置模型，继续验收实际回答和例句质量。详见[最新交接](reading-tasks/handoff.md#本轮交接)。
 
 词典官方 ID 与 Epoch 毫秒时间采用 `BIGINT`，内部外键采用 `ON DELETE RESTRICT`，已确认。复习取卡返回独立的 `card.content`，前端用固定模板组织正反面。卡片字段去掉 Audio，可空文本固定返回 `null`，英美音标分别提供，公开标量 ID 使用 JSON 数字。[表设计](reading-tasks/data-model.md#postgresql-适配) · [复习卡片内容](reading-tasks/review.md#复习卡片内容)
 
@@ -47,7 +47,7 @@
 
 ## 当前实现状态
 
-- `000_schema.sql` 定义阅读任务和统计表，`001_learning.sql` 定义词典四表和学习卡片表，`002_review.sql` 定义复习日志表，`003_generated_examples.sql` 定义简单例句表。已用隔离 PostgreSQL 验证初始化，现有开发库尚未迁移。
-- [阅读计时](reading-tasks/timing.md)支持前台心跳、窗口接管和状态过期。[查词与建卡](reading-tasks/api.md#查词与建卡实现)一次匹配原词和原形，首次建卡记录来源并递增任务统计。真实数据库并发及浏览器流程待验收。
+- `000_schema.sql` 定义阅读任务和统计表，`001_learning.sql` 定义词典四表和学习卡片表，`002_review.sql` 定义复习日志表，`003_generated_examples.sql` 定义简单例句表。已用隔离 PostgreSQL 验证初始化。更换验收库时按[环境准备](reading-tasks/manual-acceptance.md#开始前)检查例句表。
+- [阅读计时](reading-tasks/timing.md)支持前台心跳、窗口接管和状态过期。[查词与建卡](reading-tasks/api.md#查词与建卡实现)一次匹配原词和原形，首次建卡记录来源并递增任务统计。重复查词会显示本人的已加入状态。
 - `web` 使用 Vite、React、TypeScript 和 Ant Design，React Router 按页面加载，API 请求使用 Axios。Vite 本地代理已配置，Compose 演示配置在 [PR #7](https://github.com/ZadenYip/vibe/pull/7) 中待运行验收。
 - 完整词典文件已通过离线校验。导入时先在独立空库执行数据库 dry-run，确认通过后再导入 PostgreSQL。不要覆盖现有演示库。
