@@ -17,6 +17,7 @@ function Trend({ days }: { days: StudyDay[] }) {
     </div>
   }
   return <Table<StudyDay> className="stats-block" rowKey="date" size="small" pagination={false} dataSource={days}
+    styles={{ header: { cell: { backgroundColor: 'var(--ant-color-bg-container)' } } }}
     tableLayout="fixed" columns={[
       { title: '日期', dataIndex: 'date', width: 72, render: (date: string) =>
         <time dateTime={date}>{date.slice(5).replace('-', '/')}</time> },

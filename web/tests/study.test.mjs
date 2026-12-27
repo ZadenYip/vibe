@@ -122,6 +122,10 @@ test('学习概览与连续取卡（仅使用本地构建和模拟接口）', as
       ['1', '4', '1分2秒', '9', '24', '1小时2分'])
     assert.deepEqual(await stats.locator('time').allTextContents(),
       ['12/15', '12/16', '12/17', '12/18', '12/19', '12/20', '12/21'])
+    const headers = stats.getByRole('columnheader')
+    assert.deepEqual(await headers.allTextContents(), ['日期', '新增义项', '复习次数'])
+    assert.ok(await headers.evaluateAll(cells => cells.every(cell =>
+      getComputedStyle(cell).backgroundColor === getComputedStyle(cell.closest('.ant-card')).backgroundColor)))
     assert.deepEqual(await stats.locator('tbody tr').last().locator('td').allTextContents(), ['12/21', '1', '4'])
     assert.deepEqual(await stats.locator('.study-ratings .section-title-row').allTextContents(),
       ['忘记了2 次 · 8.3%', '困难4 次 · 16.7%', '记住了12 次 · 50%', '很轻松6 次 · 25%'])
