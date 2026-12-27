@@ -304,7 +304,7 @@ test('阅读原句问答（模拟接口）', async t => {
   }
 
   for (const width of [1440, 390, 320]) {
-    await t.test(`${width}px 词性分框、释义分隔和双语例句换行`, async t => {
+    await t.test(`${width}px 英美音标同行、词性分框、释义分隔和双语例句换行`, async t => {
       t.after(async () => {
         lookup = undefined
         if (await dictionary.count()) {
@@ -314,6 +314,7 @@ test('阅读原句问答（模拟接口）', async t => {
       })
       await page.setViewportSize({ width, height: width === 1440 ? 900 : 640 })
       const entry = structuredClone(run)
+      entry.phoneticSymbol.ame = '/rʌn/'
       entry.senses[0].definitions[0].examples = [
         { src: 'She runs along the river before going to work every morning.', target: '她每天早晨沿着河边跑步，然后去上班。' },
         { src: 'Run to the gate.', target: '跑到门口去。' },
@@ -333,6 +334,10 @@ test('阅读原句问答（模拟接口）', async t => {
       const groups = dictionary.locator('.dictionary-group')
       await groups.last().getByText('noun').waitFor()
       await layout()
+      const british = await dictionary.getByText('英 /rʌn/', { exact: true }).boundingBox()
+      const american = await dictionary.getByText('美 /rʌn/', { exact: true }).boundingBox()
+      assert.equal(american.y, british.y)
+      assert.ok(american.x >= british.x + british.width + 8)
       assert.deepEqual(await groups.locator('.dictionary-pos').allTextContents(), ['verb', 'noun'])
       assert.equal(await groups.count(), 2)
       const rows = groups.first().locator('.dictionary-row')

@@ -1,4 +1,4 @@
-import { Button, Popover, Spin, Tag } from 'antd'
+import { Button, Flex, Popover, Spin, Tag } from 'antd'
 import { ArrowDownOutlined, CommentOutlined, SearchOutlined } from '@ant-design/icons'
 import { useEffect, useEffectEvent, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { api, ApiError, type DictionaryLookup, type SentenceContext } from '../../services/api'
@@ -246,8 +246,10 @@ export default function DictionaryText({ classId, taskId, title, content, requir
           aria-label={entries.length > 1 ? `${label} ${item.word}` : undefined}>
           {entries.length > 1 && <h3><Tag color={i === 1 ? 'blue' : undefined}>{label}</Tag>
             <span lang="en">{item.word}</span></h3>}
-          {item.phoneticSymbol.bre && <p>英 {item.phoneticSymbol.bre}</p>}
-          {item.phoneticSymbol.ame && <p>美 {item.phoneticSymbol.ame}</p>}
+          {(item.phoneticSymbol.bre || item.phoneticSymbol.ame) && <Flex gap="medium">
+            {item.phoneticSymbol.bre && <span>英 {item.phoneticSymbol.bre}</span>}
+            {item.phoneticSymbol.ame && <span>美 {item.phoneticSymbol.ame}</span>}
+          </Flex>}
           {item.senses.length === 0 && <p>暂无释义</p>}
           {item.senses.map((group, index) => <div className="dictionary-group"
             key={group.definitions[0]?.defId ?? `empty-${index}`}>
