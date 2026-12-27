@@ -49,7 +49,8 @@ STATISTICS = "/v1/study/statistics"
 GENERATE = "/v1/study:generateExamples"
 EXAMPLES = [
     {"sentence": "I read law at a small college.", "targetForm": "read", "translation": "我在一所小学院攻读法律。"},
-    {"sentence": "She reads history at the local university.", "targetForm": "reads", "translation": "她在当地大学读历史。"},
+    {"sentence": "She reads history at the local university.", "targetForm": "reads",
+     "translation": "她在当地大学读历史。", "targetTranslation": "读"},
     {"sentence": "My brother went abroad to read English.", "targetForm": "read", "translation": "我哥哥出国攻读英语。"},
 ]
 

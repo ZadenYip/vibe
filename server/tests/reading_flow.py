@@ -19,7 +19,8 @@ from v1.study import simple_examples
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES = [
     {"sentence": "We ate lunch on the river bank.", "targetForm": "bank", "translation": "我们在河岸上吃午饭。"},
-    {"sentence": "The banks of this river are green.", "targetForm": "banks", "translation": "这条河的两岸是绿色的。"},
+    {"sentence": "The banks of this river are green.", "targetForm": "banks",
+     "translation": "这条河的两岸是绿色的。", "targetTranslation": "两岸"},
     {"sentence": "A boat stopped near the muddy bank.", "targetForm": "bank", "translation": "一条船停在泥泞的河岸边。"},
 ]
 

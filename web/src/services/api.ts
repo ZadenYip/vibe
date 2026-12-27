@@ -11,7 +11,12 @@ export type DictionaryEntry = {
 
 export type DictionaryLookup = DictionaryEntry & { lemmaEntry?: DictionaryEntry }
 type BilingualText = { src: string; target: string }
-export type GeneratedExample = { sentence: string; translation: string; targetForm: string }
+export type GeneratedExample = {
+  sentence: string
+  translation: string
+  targetForm: string
+  targetTranslation?: string
+}
 export type StudyCard = {
   cardId: number
   senseId: number

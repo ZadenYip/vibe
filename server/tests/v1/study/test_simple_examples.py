@@ -20,6 +20,17 @@ def test_accept_inflections_and_reject_dictionary_copy():
         examples.validate_batch(batch, "run", ["MY PARENTS RUN A SMALL HOTEL!"])
 
 
+@pytest.mark.parametrize("span", [None, "", "开店", "run", "经营一家小旅馆。", "我父母经营一家小旅馆"])
+def test_unusable_translation_span_keeps_original_example(span):
+    item = examples.Example(**ITEMS[0], targetTranslation=span)
+    assert item.model_dump() == ITEMS[0]
+
+
+def test_repeated_translation_span_is_ambiguous():
+    item = examples.Example(**(ITEMS[0] | {"translation": "我父母经营酒店，也经营旅馆。"}), targetTranslation="经营")
+    assert item.targetTranslation is None
+
+
 @pytest.mark.parametrize("change", [
     {"sentence": "We run it."},
     {"sentence": "We run a shop and our friends run a farm."},
@@ -40,13 +51,15 @@ def test_reject_invalid_example(change):
 @pytest.mark.anyio
 async def test_review_rejects_one_sentence_and_regenerates_once(monkeypatch):
     monkeypatch.setenv("EXAMPLES_REVIEW", "true")
+    aligned = [item | {"targetTranslation": span} for item, span in zip(ITEMS, ["经营", "开", "经营"])]
     complete = AsyncMock(side_effect=[
-        VALID, '{"accepted":[true,false,true]}', VALID, '{"accepted":[true,true,true]}',
+        VALID, '{"accepted":[true,false,true]}', json.dumps({"examples": aligned}), '{"accepted":[true,true,true]}',
     ])
     monkeypatch.setattr(examples, "complete", complete)
-    assert await examples.generate({"word": "run"}, []) == ITEMS
+    assert await examples.generate({"word": "run"}, []) == aligned
     assert complete.await_count == 4
     assert complete.await_args_list[1].args[1]["examples"] == ITEMS
+    assert complete.await_args_list[3].args[1]["examples"] == aligned
 
 
 @pytest.mark.anyio

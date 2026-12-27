@@ -325,12 +325,14 @@
 ```json
 {
   "generatedExamples": [
-    {"sentence":"My parents run a small hotel.","targetForm":"run","translation":"我父母经营一家小旅馆。"},
-    {"sentence":"She runs a shop near our school.","targetForm":"runs","translation":"她在我们学校附近开店。"},
-    {"sentence":"He ran a farm with his brother.","targetForm":"ran","translation":"他曾和哥哥一起经营农场。"}
+    {"sentence":"My parents run a small hotel.","targetForm":"run","translation":"我父母经营一家小旅馆。","targetTranslation":"经营"},
+    {"sentence":"She runs a shop near our school.","targetForm":"runs","translation":"她在我们学校附近开店。","targetTranslation":"开"},
+    {"sentence":"He ran a farm with his brother.","targetForm":"ran","translation":"他曾和哥哥一起经营农场。","targetTranslation":"经营"}
   ]
 }
 ```
+
+`:draw` 和 `:generateExamples` 的每条例句都可包含 `targetTranslation`。它是 `translation` 中与英文 `targetForm` 对应、只出现一次的连续中文片段。旧例句或无法确定片段的例句可以省略此字段。原有例句无需迁移。
 
 未登录、非学生、卡片不可用或参数无效分别返回 `401`、`403`、`404 LEARNING_CARD_NOT_FOUND`、`422`。同一共享义项或同一张个人卡片正在生成时返回 `409 EXAMPLES_PENDING`。Redis 限制每名学生每 60 秒最多发起 10 批生成，自动、手动共用额度，复用结果不计数，超限返回 `429 EXAMPLES_LIMIT`。模型不可用、超时或结果未通过校验返回 `503 EXAMPLES_UNAVAILABLE`。失败保留原例句，仍可评分。详见[生成与复核规则](review.md#按义项生成简单例句)。
 

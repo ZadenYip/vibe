@@ -11,10 +11,21 @@ function Highlight({ sentence, targetForm }: GeneratedExample) {
   return <>{sentence.slice(0, token.index)}<mark>{targetForm}</mark>{sentence.slice(token.index + targetForm.length)}</>
 }
 
+function highlightTranslation({ translation, targetTranslation }: GeneratedExample, definition: string | null) {
+  // Older batches have no alignment. Only use an unambiguous match from this card's sense.
+  const candidates = targetTranslation ? [targetTranslation] : (definition ?? '').split(/[，,；;、]/)
+  const matches = candidates.map(word => word.trim()).filter(word => word && translation.includes(word))
+  if (matches.length !== 1) return translation
+  const [word] = matches
+  const start = translation.indexOf(word)
+  if (start !== translation.lastIndexOf(word)) return translation
+  return <>{translation.slice(0, start)}<mark>{word}</mark>{translation.slice(start + word.length)}</>
+}
+
 type Props = { card: StudyCard; answer: boolean; disabled: boolean }
 
 export default function ReviewExamples({ card, answer, disabled }: Props) {
-  const { contexts, canGenerate } = card.content
+  const { contexts, canGenerate, targetDefinition } = card.content
   const [items, setItems] = useState(card.content.generatedExamples)
   const [expanded, setExpanded] = useState(false)
   const [dictionary, setDictionary] = useState(false)
@@ -54,7 +65,7 @@ export default function ReviewExamples({ card, answer, disabled }: Props) {
         {items.slice(0, answer && expanded ? items.length : 1).map(item =>
           <div key={item.sentence}>
             <div lang="en" className="example-english"><Highlight {...item} /></div>
-            {answer && <p>{item.translation}</p>}
+            {answer && <p lang="zh-CN">{highlightTranslation(item, targetDefinition)}</p>}
           </div>)}
       </Flex>
     </div>}
