@@ -34,6 +34,7 @@ test('阅读原句问答（模拟接口）', async t => {
   page.setDefaultTimeout(4500)
   const button = name => page.getByRole('button', { name, exact: true })
   const text = page.locator('.reader-text')
+  const dictionary = page.locator('.dictionary-popover')
   const modal = page.getByRole('dialog', { name: '原句问答' })
   const input = page.getByLabel('你的问题')
   const questions = [], lookups = [], cards = [], errors = []
@@ -87,12 +88,8 @@ test('阅读原句问答（模拟接口）', async t => {
   }
 
   async function layout() {
-    // 浮窗可见时缩放动画可能尚未结束，按最终尺寸检查边距和词条间距。
-    await page.locator('.ant-popover:has(.dictionary-popover)').evaluateAll(async panels => {
-      if (!panels.length) return
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-      await Promise.allSettled(panels.flatMap(panel => panel.getAnimations().map(a => a.finished)))
-    })
+    // 两帧后缩放动画也可能尚未开始。等 afterOpenChange 聚焦浮窗后再测量。
+    if (await dictionary.count()) await page.locator('.dictionary-popover:focus-within').waitFor()
     assert.deepEqual(await page.evaluate(() => {
       const issues = []
       if (document.documentElement.scrollWidth > innerWidth) issues.push('页面溢出')
@@ -285,7 +282,6 @@ test('阅读原句问答（模拟接口）', async t => {
     await button('关闭问答').click()
   })
 
-  const dictionary = page.locator('.dictionary-popover')
   const original = page.getByRole('region', { name: '原词 ran' })
   const lemma = page.getByRole('region', { name: '原形 run' })
   async function checkGroups() {
@@ -308,7 +304,14 @@ test('阅读原句问答（模拟接口）', async t => {
   }
 
   for (const width of [1440, 390, 320]) {
-    await t.test(`${width}px 词性分框、释义分隔和双语例句换行`, async () => {
+    await t.test(`${width}px 词性分框、释义分隔和双语例句换行`, async t => {
+      t.after(async () => {
+        lookup = undefined
+        if (await dictionary.count()) {
+          await button('关闭').click()
+          await dictionary.waitFor({ state: 'hidden' })
+        }
+      })
       await page.setViewportSize({ width, height: width === 1440 ? 900 : 640 })
       const entry = structuredClone(run)
       entry.senses[0].definitions[0].examples = [
@@ -350,9 +353,6 @@ test('阅读原句问答（模拟接口）', async t => {
       await layout()
       await summary.press('Enter')
       await items.first().waitFor({ state: 'hidden' })
-      await button('关闭').click()
-      await dictionary.waitFor({ state: 'hidden' })
-      lookup = undefined
     })
   }
   await page.setViewportSize({ width: 1440, height: 900 })
