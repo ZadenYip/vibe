@@ -94,7 +94,6 @@ export default function ProfileButton() {
                 {invalid || '可输入 1–16 个字符，保存时会去掉首尾空格。'}
               </Typography.Text>
             </Flex>
-            {profile.role === 1 && <div>老师在班级名单和任务统计中会看到你的昵称。</div>}
             {error && <Notice tone="error">{error}</Notice>}
           </Flex>
         </form>}
