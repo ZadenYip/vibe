@@ -9,7 +9,7 @@ uv sync --locked
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-按[环境示例](.env.example)核对本机数据库和 Redis 配置。未配置模型也可以阅读、查词、建卡和复习。已有库需先确认 `generated_examples` 表存在，缺表时按[环境准备](../docs/reading-tasks/manual-acceptance.md#开始前)执行 003 脚本。
+按[环境示例](.env.example)核对本机数据库和 Redis 配置。未配置模型也可以阅读、查词、建卡和复习。已有库需先确认 `generated_examples` 表存在，按[环境准备](../docs/reading-tasks/manual-acceptance.md#开始前)检查数量约束。缺表时执行 003 脚本，已有旧三句约束时执行 004 升级脚本。
 
 在 `server` 目录启动接口服务，另开终端[启动前端](../web/README.md)。
 

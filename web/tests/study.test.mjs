@@ -20,8 +20,6 @@ const fullStats = {
 }
 const generatedExamples = [
   { sentence: 'We ate lunch on the river bank.', targetForm: 'bank', translation: '我们在河岸上吃午饭。' },
-  { sentence: 'The banks of this river are green.', targetForm: 'banks', translation: '这条河的两岸是绿色的。', targetTranslation: '两岸' },
-  { sentence: 'A boat stopped near the muddy bank.', targetForm: 'bank', translation: '一条船停在泥泞的河岸边。' },
 ]
 const card = {
   cardId: 7, senseId: 12,
@@ -368,20 +366,21 @@ test('学习概览与连续取卡（仅使用本地构建和模拟接口）', as
       { sentence: 'The bank moved across the road.', targetForm: 'bank', translation: '这家银行搬到了另一家银行对面。' },
       { sentence: 'My bank closes early on Fridays.', targetForm: 'bank', translation: '我开户的地方周五关门很早。' },
     ]
-    draw = withExamples(items, '银行')
-    await button('开始学习').press('Enter')
-    await button('查看答案').waitFor()
-    assert.equal(await page.locator('.study-examples p').count(), 0)
-    await button('查看答案').press('Enter')
-    await visible(items[0].translation)
-    assert.deepEqual(await translatedWords.allTextContents(), ['银行'])
-    await button('查看更多例句').press('Enter')
-    await visible(items[2].translation)
-    assert.deepEqual(await page.locator('.study-examples p').allTextContents(), items.map(item => item.translation))
-    assert.deepEqual(await translatedWords.allTextContents(), ['银行'])
+    for (const [index, item] of items.entries()) {
+      draw = withExamples(index === 0 ? items : [item], '银行')
+      if (index === 0) await button('开始学习').press('Enter')
+      else await page.reload()
+      await button('查看答案').waitFor()
+      assert.equal(await page.locator('.study-examples p').count(), 0)
+      await button('查看答案').press('Enter')
+      await visible(item.translation)
+      assert.equal(await button('查看更多例句').count(), 0)
+      assert.deepEqual(await page.locator('.study-examples p').allTextContents(), [item.translation])
+      assert.deepEqual(await translatedWords.allTextContents(), index === 0 ? ['银行'] : [])
+    }
   })
 
-  await scenario('按义项高亮一句，翻面展开译文、其他例句与词典，重生成失败不影响评分', '/study', async () => {
+  await scenario('按义项高亮一句，翻面显示译文并可展开词典，重生成失败不影响评分', '/study', async () => {
     draw = withExamples()
     await button('开始学习').press('Enter')
     await page.locator('mark').waitFor()
@@ -392,10 +391,9 @@ test('学习概览与连续取卡（仅使用本地构建和模拟接口）', as
     await checkLayout(page)
     await button('查看答案').press('Enter')
     await visible(generatedExamples[0].translation)
-    await button('查看更多例句').press('Enter')
-    await visible(generatedExamples[2].translation)
-    assert.deepEqual(await page.locator('.example-english mark').allTextContents(), ['bank', 'banks', 'bank'])
-    assert.deepEqual(await translatedWords.allTextContents(), ['河岸', '两岸', '河岸'])
+    assert.equal(await button('查看更多例句').count(), 0)
+    assert.deepEqual(await page.locator('.example-english mark').allTextContents(), ['bank'])
+    assert.deepEqual(await translatedWords.allTextContents(), ['河岸'])
     await button('查看词典例句').press('Enter')
     await visible('译文 4')
     await checkLayout(page)
@@ -407,7 +405,7 @@ test('学习概览与连续取卡（仅使用本地构建和模拟接口）', as
     await button('重新生成例句').press('Enter')
     await visible('生成暂时不可用')
     await visible(generatedExamples[0].translation)
-    assert.deepEqual(await translatedWords.allTextContents(), ['河岸', '两岸', '河岸'])
+    assert.deepEqual(await translatedWords.allTextContents(), ['河岸'])
     const delayed = Promise.withResolvers()
     const finished = Promise.withResolvers()
     const sent = page.waitForRequest(origin + '/v1/study:generateExamples')
@@ -468,9 +466,7 @@ test('学习概览与连续取卡（仅使用本地构建和模拟接口）', as
       const retry = Promise.withResolvers()
       const message = '暂时无法生成例句，仍可继续评分。'
       const replacement = [
-        { sentence: 'We walked along the bank at noon.', targetForm: 'bank', translation: '中午我们沿着河岸散步。' },
-        { sentence: 'The bank was covered in flowers.', targetForm: 'bank', translation: '河岸上开满了花。' },
-        { sentence: 'Two ducks swam to the far bank.', targetForm: 'bank', translation: '两只鸭子游到了对岸。', targetTranslation: '对岸' },
+        { sentence: 'The banks of this river are green.', targetForm: 'banks', translation: '这条河的两岸是绿色的。', targetTranslation: '两岸' },
       ]
       draw = withExamples()
       generate = async route => {
@@ -483,7 +479,7 @@ test('学习概览与连续取卡（仅使用本地构建和模拟接口）', as
       }
       await button('开始学习').press('Enter')
       await button('查看答案').press('Enter')
-      await button('查看更多例句').press('Enter')
+      assert.equal(await button('查看更多例句').count(), 0)
       const sentences = page.locator('.example-english')
       const old = generatedExamples.map(item => item.sentence)
       await button('重新生成例句').press('Enter')
@@ -497,9 +493,10 @@ test('学习概览与连续取卡（仅使用本地构建和模拟接口）', as
       retry.resolve()
       await visible(replacement[0].translation)
       assert.equal(await page.getByText(message).count(), 0)
-      await button('查看更多例句').press('Enter')
+      assert.equal(await button('查看更多例句').count(), 0)
       assert.deepEqual(await sentences.allTextContents(), replacement.map(item => item.sentence))
-      assert.deepEqual(await translatedWords.allTextContents(), ['河岸', '河岸', '对岸'])
+      assert.deepEqual(await page.locator('.example-english mark').allTextContents(), ['banks'])
+      assert.deepEqual(await translatedWords.allTextContents(), ['两岸'])
       await checkLayout(page)
       assert.deepEqual(requests, Array(2).fill({ cardId: 7, regenerate: true }))
       assert.equal(draws.length, 1)
@@ -552,7 +549,7 @@ test('学习概览与连续取卡（仅使用本地构建和模拟接口）', as
     assert.ok(await button('记住了').isEnabled())
     wait.resolve()
     await visible(generatedExamples[0].translation)
-    await button('查看更多例句').click()
+    assert.equal(await button('查看更多例句').count(), 0)
     await button('查看词典例句').click()
     await visible('译文 4')
     await checkLayout(page)

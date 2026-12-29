@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from infra import chat
 from infra.redis import RedisDep
 from v1.auth.session import StudentUser
-from v1.study.simple_examples import Batch, generate
+from v1.study.simple_examples import Example, generate
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -35,18 +35,14 @@ WRITE = text("""
 """)
 
 
-def rotate(items: list[dict], repetitions: int) -> list[dict]:
-    if not items:
-        return []
-    index = repetitions % len(items)
-    return items[index:] + items[:index]
+def cached_example(items: list[dict] | None) -> list[dict]:
+    # Old rows contain three sentences. Keep the same first context on every review.
+    return [Example.model_validate(items[0]).model_dump()] if items else []
 
 
 async def for_review(session, card) -> list[dict]:
     items = await session.scalar(READ, {"sense": card.sense_id, "card": card.id})
-    if items is None:
-        return []
-    return rotate(Batch(examples=items).model_dump()["examples"], card.repetitions)
+    return cached_example(items)
 
 
 class GenerateRequest(BaseModel):
@@ -59,7 +55,7 @@ async def ensure_examples(
     engine: AsyncEngine, redis: Redis, student: int, sense: int, card: int | None = None,
     regenerate: bool = False,
 ) -> list[dict]:
-    # Shared batches are immutable to students. Only explicit replacements are card-specific.
+    # Only explicit replacements are card-specific.
     lock_key = f"examples:card:{card}" if regenerate else f"examples:sense:{sense}"
     lock = redis.lock(lock_key, timeout=90, blocking=False)
     if not await lock.acquire():
@@ -68,7 +64,7 @@ async def ensure_examples(
         async with engine.connect() as conn:
             existing = await conn.scalar(READ, {"sense": sense, "card": card})
             if existing and not regenerate:
-                return existing
+                return cached_example(existing)
             rows = (await conn.execute(SOURCE, {"sense": sense})).all()
         entry = rows[0]
         if not chat.configured() or not (entry.def_src or entry.def_tgt):
@@ -111,7 +107,7 @@ async def generate_examples(body: GenerateRequest, request: Request, user: Stude
     engine = request.app.state.pg_engine
     async with engine.connect() as conn:
         card = (await conn.execute(text("""
-            SELECT sense_id, repetitions FROM learning_cards
+            SELECT sense_id FROM learning_cards
             WHERE student_id = :student AND id = :card AND queue >= 0
         """), {"student": user.user_id, "card": body.cardId})).one_or_none()
     if not card:
@@ -120,7 +116,7 @@ async def generate_examples(body: GenerateRequest, request: Request, user: Stude
         items = await ensure_examples(
             engine, redis, user.user_id, card.sense_id, body.cardId, body.regenerate,
         )
-        return {"generatedExamples": rotate(items, card.repetitions)}
+        return {"generatedExamples": items}
     except (HTTPException, SQLAlchemyError):
         raise
     except Exception as exc:
