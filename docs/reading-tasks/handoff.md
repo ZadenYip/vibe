@@ -4,7 +4,7 @@
 
 ## 本轮交接
 
-**2026-12-28 · 手工验收中。** 仓库 `ZadenYip/vibe`，集成分支 `feature/reading-tasks`。本次整理前，本地和远端均为 `fd11aad`，所有保留的功能改动均已推送。用户已试用查词、问答、学习卡和统计，修复后的体验仍待本人复验。[验收记录](user-acceptance.md#验收记录)尚未填写，不能据此推断哪些步骤已通过。
+**2026-12-29 · 手工验收中。** 仓库 `ZadenYip/vibe`。本轮集成分支 `feature/reading-tasks` 合入 `main` 后，后续验收以 `main` 为基准。最近两项改动是移除学生个人资料中的昵称可见性提示（`d8bc123`）和调整教师端「在班学生汇总」卡片（`9fcf958`）。用户已试用查词、问答、学习卡和统计，修复后的体验仍待本人复验。[验收记录](user-acceptance.md#验收记录)尚未填写，不能据此推断哪些步骤已通过。
 
 **用户已明确，学习卡只高亮 AI 生成的例句。** 词典例句的英文、译文都保留普通文本。截图中 “Thompson Stables are running three horses in the next race.” 属于词典例句，`running` 没有加粗符合预期。扩展到词典例句的本地提交 `6cf1916` 已撤回，从未推送，无需恢复或补推。阅读页选词时的原句高亮保持不变。
 
@@ -39,7 +39,7 @@
 
 ### 新会话从哪里开始
 
-> 读 docs/reading-tasks/handoff.md，在 feature/reading-tasks 继续陪我手工验收。我问原因时先解释。对确认要修的问题逐项复现、修复、验证、提交、推送并核对远端。只高亮 AI 例句，词典例句保持原样。保留本地改动和服务，不改开发库、词库或模型配置。
+> 读 docs/reading-tasks/handoff.md，继续陪我手工验收。合入 main 后从最新 main 开短期修复分支。我问原因时先解释。对确认要修的问题逐项复现、修复、验证、提交、推送并核对远端。只高亮 AI 例句，词典例句保持原样。保留本地改动和服务，不改开发库、词库或模型配置。
 
 ## 恢复现场
 
@@ -50,12 +50,12 @@ git status -sb
 git diff --stat
 git diff --cached --stat
 git fetch origin
-git rev-list --left-right --count origin/feature/reading-tasks...HEAD
+git rev-list --left-right --count origin/main...HEAD
 git log -6 --oneline --decorate
 ```
 
 - 保留用户未暂存的 `.gitignore` 和未跟踪的 `.vscode/`。只暂存本项文件，避开 `.env`、`tmp/`、词典和毕业设计材料。保持 `main` 和其他分支不变。
-- 提交前检查 `git diff --cached --check` 和待提交文件。提交后用 `git push origin feature/reading-tasks`，核对 `git rev-parse HEAD` 与 `git ls-remote origin refs/heads/feature/reading-tasks` 的提交号。
+- 合入主线后，有确认要修的问题时从 `origin/main` 新建短期分支。提交前检查 `git diff --cached --check` 和待提交文件。确认当前为修复分支后用 `git push -u origin HEAD`，核对 `git rev-parse HEAD` 与 `git ls-remote origin "refs/heads/$(git branch --show-current)"` 的提交号。后续 PR 以 `main` 为目标。
 - 前端沿用 Ant Design React、简体中文和[共享主题](../../web/src/main.tsx)。先查桌面，再查 390px、320px，覆盖键盘、加载、空状态、错误、间距和溢出。文字至少 12px，自定义间距取 4px 或 6px 的倍数。
 
 ### 当前配置和约定
@@ -76,17 +76,17 @@ git log -6 --oneline --decorate
 | `beb614e` 查词浮窗 | 查词及问答 21 项通过。另测双音标、单音标、无音标和超长音标 | `tmp/bank-phonetics-<宽度>.png` |
 | `92fef73` 浮窗测量 | 学习与查词问答合计 43 项通过。三档宽度各测 8 次，双语例句间距均为 4px | [查词与问答测试](../../web/tests/questions.test.mjs) |
 
-本轮相关文件的 Oxlint 和前端构建通过，保留原有构建包体积及后端弃用警告。上次全量回归属于历史版本，勿将旧总数记为当前版本的全量结果。
+2026-12-29 在 `9fcf958` 上进行合并前回归。前端构建通过，四组测试共 72 项通过（班级 11、邀请 17、问答 21、学习 23）。后端 215 项通过，另跑师生联调 3 项通过。仍有 Oxlint 的 Fast Refresh 提示、构建包体积及后端测试警告。
 
 ### 师生主流程联调
 
-2026-12-27 复跑。Chromium 中教师、学生使用独立会话，依次验证 1440×900、390×640、320×640。浏览器通过真实 Cookie 访问临时 FastAPI，PostgreSQL 和 Redis 使用隔离容器，每轮仅预置 [bank 和 river](../../docker/pg/demo/reading.sql)。
+2026-12-29 复跑。Chromium 中教师、学生使用独立会话，依次验证 1440×900、390×640、320×640。浏览器通过真实 Cookie 访问临时 FastAPI，PostgreSQL 和 Redis 使用隔离容器，每轮仅预置 [bank 和 river](../../docker/pg/demo/reading.sql)。
 
 - 教师注册、建班、邀请。学生从链接注册，错误暗号后可重试。教师刷新恢复草稿，发布后学生才看到任务。
 - 学生从第二个 `bank` 打开词典并追问，返回后加入「河岸」。重查时该义项显示禁用的「已加入」，「银行」仍可加入。
-- 翻面展开三句，依次高亮「河岸」「两岸」「河岸」。评分「很轻松」后只有一张卡和一条 4 分日志。三轮页面与数据库均为阅读 30 秒、查词 2 次、新增 1 个释义，教师筛选「无记录」后名单为空。
+- 翻面展开三句，依次高亮「河岸」「两岸」「河岸」。评分「很轻松」后只有一张卡和一条 4 分日志。三轮阅读时长依次为 30、30、31 秒，每轮查词 2 次、新增 1 个释义，页面与数据库一致。教师筛选「无记录」后名单为空。
 
-每个宽度在 `tmp/reading-flow/<宽度>/` 有 9 张截图及 `result.json`。翻面看 `07-review.png`，学习概览看 `08-overview.png`。这些文件生成于趋势表头修改前，最新表头看上表独立截图。复跑会覆盖同名文件，旧版联调已另存 `tmp/reading-flow-before-translation-1227/`。临时账号不能用于手工验收。
+每个宽度在 `tmp/reading-flow/<宽度>/` 有 9 张截图及 `result.json`。翻面看 `07-review.png`，学习概览看 `08-overview.png`。复跑会覆盖同名文件，上一轮联调已另存 `tmp/reading-flow-before-merge-20261229-215757/`。临时账号不能用于手工验收。
 
 ### 四个重点场景
 
