@@ -11,8 +11,9 @@ import './stats.css'
 import { taskListLocation } from './taskListLocation'
 
 function Summary({ data }: { data: StatsSummary }) {
-  return <Card title={<h2>在班学生汇总</h2>} size="small">
+  return <Card className="task-stats-summary">
     <Flex vertical gap={16}>
+      <h2>在班学生汇总</h2>
       <div className="task-stats-totals">
         <Statistic title="有记录 / 在班人数" value={data.recordedCount} suffix={`/ ${data.memberCount}`} />
         <Statistic title="总阅读时长" value={formatDuration(data.readingDurationSeconds)} />
