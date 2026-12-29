@@ -107,7 +107,7 @@
 
 ### 简单例句 generated_examples
 
-[003_generated_examples.sql](../../docker/pg/init-scripts/003_generated_examples.sql) 单独保存生成结果。外键 `def_id` 指向义项，`card_id` 为空时为共享例句，非空时为该卡片的个人例句。联合唯一约束将空值视为相等，每个义项最多一组共享结果。每组包含三条 JSONB 例句及生成时间 `generated_at`。取卡优先使用个人结果，按 `repetitions % 3` 确定首句。词典原表和评分日志保持独立。
+[003_generated_examples.sql](../../docker/pg/init-scripts/003_generated_examples.sql) 单独保存生成结果。外键 `def_id` 指向义项，`card_id` 为空时为共享例句，非空时为该卡片的个人例句。联合唯一约束将空值视为相等，每个义项最多一条共享结果。`examples` 是长度为 1 的 JSONB 数组，`generated_at` 记录生成时间。取卡优先使用个人例句。词典原表和评分日志保持独立。
 
 ## `review_logs`
 

@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 from v1.auth.roles import Role
 from v1.auth.session import SESSION_COOKIE_NAME, UserSession
@@ -49,9 +50,6 @@ STATISTICS = "/v1/study/statistics"
 GENERATE = "/v1/study:generateExamples"
 EXAMPLES = [
     {"sentence": "I read law at a small college.", "targetForm": "read", "translation": "我在一所小学院攻读法律。"},
-    {"sentence": "She reads history at the local university.", "targetForm": "reads",
-     "translation": "她在当地大学读历史。", "targetTranslation": "读"},
-    {"sentence": "My brother went abroad to read English.", "targetForm": "read", "translation": "我哥哥出国攻读英语。"},
 ]
 
 
@@ -60,7 +58,7 @@ def provider(backend, monkeypatch):
     for name in ("OPENAI_MODEL", "OPENAI_BASE_URL", "OPENAI_API_KEY"):
         monkeypatch.setenv(name, "simulation")
     complete = AsyncMock(side_effect=[
-        json.dumps({"examples": EXAMPLES}), '{"accepted":[true,true,true]}',
+        json.dumps({"examples": EXAMPLES}), '{"accepted":true}',
     ])
     monkeypatch.setattr(simple_examples, "complete", complete)
     return complete
@@ -71,7 +69,7 @@ async def current_card(client):
     return result.json()["card"]
 
 
-async def test_generated_examples_ownership_sharing_and_rotation(backend, student, provider):
+async def test_single_example_shared_until_personal_regeneration(backend, student, provider):
     client = backend.client
     for _ in range(2):
         assert (await client.post(ADD, json={"defId": 2})).status_code == 204
@@ -87,16 +85,17 @@ async def test_generated_examples_ownership_sharing_and_rotation(backend, studen
     cached = await client.post(GENERATE, json=request)
     assert cached.json()["generatedExamples"] == EXAMPLES and provider.await_count == 2
     assert (await client.post("/v1/study:review", json=request | {"rating": 1, "durationMs": 900})).status_code == 204
-    rotated = EXAMPLES[1:] + EXAMPLES[:1]
-    assert (await current_card(client))["content"]["generatedExamples"] == rotated
+    assert (await current_card(client))["content"]["generatedExamples"] == EXAMPLES
 
-    personal = [item | {"sentence": item["sentence"].replace("law", "music").replace(
-        "history", "art").replace("English", "math"), "translation": translation}
-        for item, translation in zip(EXAMPLES, ["我在一所小学院攻读音乐。", "她在当地大学读艺术。", "我哥哥出国攻读数学。"])]
-    provider.side_effect = [json.dumps({"examples": personal}), '{"accepted":[true,true,true]}']
+    personal = [
+        {"sentence": "She reads history at the local university.", "targetForm": "reads",
+         "translation": "她在当地大学读历史。", "targetTranslation": "读"},
+    ]
+    provider.side_effect = [json.dumps({"examples": personal}), '{"accepted":true}']
     refreshed = await client.post(GENERATE, json=request | {"regenerate": True})
-    assert refreshed.json()["generatedExamples"] == personal[1:] + personal[:1]
-    assert (await current_card(client))["content"]["generatedExamples"] == personal[1:] + personal[:1]
+    assert refreshed.json()["generatedExamples"] == personal
+    assert (await current_card(client))["content"]["generatedExamples"] == personal
+    assert provider.await_args_list[2].args[1]["previousExamples"] == [EXAMPLES[0]["sentence"]]
     client.cookies.clear()
     assert (await client.post(GENERATE, json=request)).status_code == 401
     other = await client.post("/v1/auth/register", json={"log_id": "other", "password": "password123", "role": 1})
@@ -107,6 +106,38 @@ async def test_generated_examples_ownership_sharing_and_rotation(backend, studen
     assert (await client.post(ADD, json={"defId": 2})).status_code == 204
     assert (await current_card(client))["content"]["generatedExamples"] == EXAMPLES
     assert provider.await_count == 4
+
+
+async def test_generated_examples_require_one_sentence(backend, student):
+    insert = text("INSERT INTO generated_examples(def_id, examples) VALUES (:id, CAST(:data AS jsonb))")
+    async with backend.engine.begin() as db:
+        for invalid in [[], EXAMPLES * 2, EXAMPLES * 3]:
+            with pytest.raises(IntegrityError, match="ck_generated_examples_single"):
+                async with db.begin_nested():
+                    await db.execute(insert, {"id": 2, "data": json.dumps(invalid)})
+        await db.execute(insert, {"id": 2, "data": json.dumps(EXAMPLES)})
+        assert await db.scalar(text("SELECT examples FROM generated_examples WHERE def_id=2")) == EXAMPLES
+
+
+async def test_multiple_generated_sentences_do_not_replace_saved_example(backend, student, provider):
+    client = backend.client
+    assert (await client.post(ADD, json={"defId": 2})).status_code == 204
+    card = await current_card(client)
+    assert card["content"]["generatedExamples"] == EXAMPLES
+    req = {"cardId": card["cardId"]}
+    result = await client.post(GENERATE, json=req)
+    assert result.json()["generatedExamples"] == EXAMPLES
+    assert provider.await_count == 2
+    provider.side_effect = [json.dumps({"examples": EXAMPLES * 3})] * 2
+    assert (await client.post(GENERATE, json=req | {"regenerate": True})).status_code == 503
+    assert (await current_card(client))["content"]["generatedExamples"] == EXAMPLES
+    replacement = [{"sentence": "I plan to read maths at university.", "targetForm": "read", "translation": "我打算在大学读数学。"}]
+    provider.side_effect = [json.dumps({"examples": replacement}), '{"accepted":true}']
+    refreshed = await client.post(GENERATE, json=req | {"regenerate": True})
+    assert refreshed.json()["generatedExamples"] == replacement
+    async with backend.engine.connect() as db:
+        assert await db.scalar(text("SELECT examples FROM generated_examples WHERE card_id IS NULL AND def_id=2")) == EXAMPLES
+        assert await db.scalar(text("SELECT examples FROM generated_examples WHERE card_id IS NOT NULL")) == replacement
 
 
 async def test_regeneration_timeout_then_retry_preserves_progress(backend, student, provider):
@@ -132,30 +163,25 @@ async def test_regeneration_timeout_then_retry_preserves_progress(backend, stude
     request = {"cardId": card_id, "regenerate": True}
     personal = [
         {"sentence": "My aunt went to London to read art.", "targetForm": "read", "translation": "我姑姑去伦敦攻读艺术。"},
-        {"sentence": "He reads music at a college near home.", "targetForm": "reads", "translation": "他在家附近的学院攻读音乐。"},
-        {"sentence": "I want to read French next year.", "targetForm": "read", "translation": "我明年想攻读法语。"},
     ]
-    accepted = '{"accepted":[true,true,true]}'
+    accepted = '{"accepted":true}'
     provider.side_effect = [json.dumps({"examples": personal}), accepted]
     assert (await client.post(GENERATE, json=request)).status_code == 200
     replacement = [
         {"sentence": "I plan to read maths at university.", "targetForm": "read", "translation": "我打算在大学读数学。"},
-        {"sentence": "She reads physics at a city college.", "targetForm": "reads", "translation": "她在市内一所学院攻读物理。"},
-        {"sentence": "Tom left home to read medicine in May.", "targetForm": "read", "translation": "汤姆五月离家去学医。"},
     ]
     provider.side_effect = [TimeoutError("private details"), json.dumps({"examples": replacement}), accepted]
     for status, expected in [(503, personal), (200, replacement)]:
         result = await client.post(GENERATE, json=request)
         assert result.status_code == status, result.text
-        rotated = expected[1:] + expected[:1]
         if status == 503:
             assert result.json()["detail"]["code"] == "EXAMPLES_UNAVAILABLE"
             assert "private details" not in result.text
         else:
-            assert result.json()["generatedExamples"] == rotated
-        # Read back the saved batch even if the reviewed card isn't due today.
+            assert result.json()["generatedExamples"] == expected
+        # Read back the saved example even if the reviewed card isn't due today.
         cached = await client.post(GENERATE, json={"cardId": card_id})
-        assert cached.json()["generatedExamples"] == rotated
+        assert cached.json()["generatedExamples"] == expected
         assert (await client.get(history)).json() == before
         assert await snapshot() == original
 

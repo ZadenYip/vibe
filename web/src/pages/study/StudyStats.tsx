@@ -1,4 +1,5 @@
-import { Card, Progress, Statistic, Table } from 'antd'
+import { InfoCircleOutlined } from '@ant-design/icons'
+import { Button, Card, Flex, Progress, Statistic, Table, Tooltip } from 'antd'
 import { useEffect, useState } from 'react'
 import { ErrorPanel, LoadingInline } from '../../components/common/ui'
 import { api, ApiError, formatDuration, ratingLabels, type StudyDay, type StudyStatistics } from '../../services/api'
@@ -62,6 +63,19 @@ function Statistics({ stats }: { stats: StudyStatistics }) {
   </div>
 }
 
+function StatisticsHint() {
+  const [open, setOpen] = useState(false)
+  const description = <>
+    每日按北京时间 0 点划分。<br />
+    复习用时从卡片展示到提交评分，<span style={{ whiteSpace: 'nowrap' }}>不含阅读时间。</span>
+  </>
+  return <Tooltip title={description} trigger={['hover', 'focus']} open={open} onOpenChange={setOpen}>
+    <Button type="text" shape="circle" aria-label="学习统计说明" icon={<InfoCircleOutlined aria-hidden />}
+      style={{ color: 'var(--ant-color-text-secondary)' }}
+      onKeyDown={event => { if (event.key === 'Escape') setOpen(false) }} />
+  </Tooltip>
+}
+
 export default function StudyStats() {
   const { setUser } = useAuth()
   const [stats, setStats] = useState<StudyStatistics>()
@@ -80,12 +94,14 @@ export default function StudyStats() {
     return () => controller.abort()
   }, [attempt, setUser])
 
-  return <section aria-label="个人学习统计">
-    <h2>个人学习统计</h2>
-    <p>每日按北京时间零点划分。复习用时从展示卡片算到提交评分，不含阅读任务用时。</p>
+  return <Flex component="section" vertical gap={16} aria-label="个人学习统计">
+    <Flex align="center" gap={4}>
+      <h2>个人学习统计</h2>
+      <StatisticsHint />
+    </Flex>
     {failed ? <ErrorPanel message="暂时无法读取学习统计。" onRetry={() => {
       setFailed(false)
       setAttempt(value => value + 1)
     }} /> : stats ? <Statistics stats={stats} /> : <LoadingInline label="正在读取学习统计" />}
-  </section>
+  </Flex>
 }

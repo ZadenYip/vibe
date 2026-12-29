@@ -168,7 +168,7 @@ class Review(BaseModel):
 # Due cards first, then new cards, then learning cards due later today.
 DRAW = text("""
     WITH candidate AS (
-        SELECT id, sense_id, target_word, repetitions
+        SELECT id, sense_id, target_word
         FROM learning_cards
         WHERE student_id = :student AND (
             queue = 0 OR (queue IN (1, 2) AND due <= :now)

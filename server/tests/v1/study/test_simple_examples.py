@@ -10,14 +10,15 @@ ITEMS = [
     {"sentence": "She runs a shop near our school.", "translation": "她在学校附近开店。", "targetForm": "runs"},
     {"sentence": "He ran a farm with his brother.", "translation": "他和哥哥一起经营农场。", "targetForm": "ran"},
 ]
-VALID = json.dumps({"examples": ITEMS})
+VALID = json.dumps({"examples": ITEMS[:1]})
 
 
-def test_accept_inflections_and_reject_dictionary_copy():
-    batch = examples.Batch(examples=ITEMS)
-    examples.validate_batch(batch, "run", [])
+@pytest.mark.parametrize("data", ITEMS)
+def test_accept_inflections_and_reject_dictionary_copy(data):
+    item = examples.Example(**data)
+    examples.validate_example(item, "run", [])
     with pytest.raises(ValueError):
-        examples.validate_batch(batch, "run", ["MY PARENTS RUN A SMALL HOTEL!"])
+        examples.validate_example(item, "run", [item.sentence.upper().replace(".", "!")])
 
 
 @pytest.mark.parametrize("span", [None, "", "开店", "run", "经营一家小旅馆。", "我父母经营一家小旅馆"])
@@ -41,34 +42,34 @@ def test_repeated_translation_span_is_ambiguous():
     {"targetForm": "runs"},
     {"translation": "English only"},
     {"extra": "bad"},
-    ITEMS[1],
 ])
 def test_reject_invalid_example(change):
     with pytest.raises(ValueError):
-        examples.validate_batch(examples.Batch(examples=[ITEMS[0] | change, *ITEMS[1:]]), "run", [])
+        examples.validate_example(examples.Example(**(ITEMS[0] | change)), "run", [])
 
 
 @pytest.mark.anyio
 async def test_review_rejects_one_sentence_and_regenerates_once(monkeypatch):
     monkeypatch.setenv("EXAMPLES_REVIEW", "true")
-    aligned = [item | {"targetTranslation": span} for item, span in zip(ITEMS, ["经营", "开", "经营"])]
+    aligned = [ITEMS[1] | {"targetTranslation": "开"}]
     complete = AsyncMock(side_effect=[
-        VALID, '{"accepted":[true,false,true]}', json.dumps({"examples": aligned}), '{"accepted":[true,true,true]}',
+        VALID, '{"accepted":false}', json.dumps({"examples": aligned}), '{"accepted":true}',
     ])
     monkeypatch.setattr(examples, "complete", complete)
     assert await examples.generate({"word": "run"}, []) == aligned
     assert complete.await_count == 4
-    assert complete.await_args_list[1].args[1]["examples"] == ITEMS
+    assert complete.await_args_list[1].args[1]["examples"] == ITEMS[:1]
     assert complete.await_args_list[3].args[1]["examples"] == aligned
 
 
 @pytest.mark.anyio
-async def test_disabled_review_still_checks_batch_size_and_format(monkeypatch):
+@pytest.mark.parametrize("invalid", ["invalid", json.dumps({"examples": ITEMS}), json.dumps({"examples": ITEMS[:2]})])
+async def test_disabled_review_still_requires_exactly_one_example(monkeypatch, invalid):
     monkeypatch.setenv("EXAMPLES_REVIEW", "false")
-    complete = AsyncMock(side_effect=['{"examples":[]}', 'invalid', VALID])
+    complete = AsyncMock(side_effect=['{"examples":[]}', invalid, VALID])
     monkeypatch.setattr(examples, "complete", complete)
     with pytest.raises(ValueError):
         await examples.generate({"word": "run"}, [])
     assert complete.await_count == 2
-    assert await examples.generate({"word": "run"}, []) == ITEMS
+    assert await examples.generate({"word": "run"}, []) == ITEMS[:1]
     assert complete.await_count == 3
