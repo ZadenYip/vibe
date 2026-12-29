@@ -67,7 +67,7 @@ async function checkLayout(page) {
 test('学习概览与连续取卡（仅使用本地构建和模拟接口）', async t => {
   const browser = await chromium.launch()
   t.after(() => browser.close())
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, hasTouch: true })
   page.setDefaultTimeout(4000)
   const button = name => page.getByRole('button', { name, exact: true })
   const visible = text => page.getByText(text, { exact: true }).waitFor()
@@ -131,6 +131,39 @@ test('学习概览与连续取卡（仅使用本地构建和模拟接口）', as
       ['忘记了2 次 · 8.3%', '困难4 次 · 16.7%', '记住了12 次 · 50%', '很轻松6 次 · 25%'])
     await checkLayout(page)
   }
+
+  await scenario('统计说明按需显示，支持悬停、键盘聚焦和触屏点按', '/study', async () => {
+    await visible('累计 24 次')
+    const hint = button('学习统计说明')
+    const tip = page.getByRole('tooltip')
+    assert.equal(await page.locator('main').getByText(/北京时间/).count(), 0)
+    await hint.hover()
+    await tip.waitFor()
+    assert.match(await tip.innerText(), /每日按北京时间 0 点划分。\s*复习用时从卡片展示到提交评分，\s*不含阅读时间。/)
+    await page.mouse.move(0, 0)
+    await tip.waitFor({ state: 'hidden' })
+    await button('开始学习').press('Tab')
+    await tip.waitFor()
+    assert.ok(await hint.evaluate(el => el === document.activeElement && el.hasAttribute('aria-describedby')))
+    await page.keyboard.press('Escape')
+    await tip.waitFor({ state: 'hidden' })
+    await page.keyboard.press('Shift+Tab')
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 640 })
+      await hint.tap()
+      await tip.waitFor()
+      await tip.evaluate(async el => {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        await Promise.allSettled(el.closest('.ant-tooltip').getAnimations().map(a => a.finished))
+      })
+      const box = await tip.boundingBox()
+      assert.ok(box.x >= 16 && box.x + box.width <= width - 16)
+      assert.ok(await tip.evaluate(el => parseFloat(getComputedStyle(el).fontSize) >= 12))
+      await page.getByRole('heading', { name: '个人学习统计' }).tap()
+      await tip.waitFor({ state: 'hidden' })
+    }
+    await page.setViewportSize({ width: 1440, height: 900 })
+  })
 
   await scenario('统计独立加载、失败可重试，刷新展示最近七天与全部评分', '/study', async () => {
     await checkStatistics()
