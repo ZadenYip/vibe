@@ -1,6 +1,7 @@
 import { LoadingScreen } from './components/common/ui'
 import { Layout, Menu, Tag } from 'antd'
 import { AppstoreOutlined, BookOutlined, LogoutOutlined, ReadOutlined } from '@ant-design/icons'
+import { useEffect } from 'react'
 import { createBrowserRouter, Link, useLocation, Outlet, RouterProvider } from 'react-router-dom'
 import { AuthProvider, useAuth } from './pages/auth/AuthContext'
 import AuthGate from './pages/auth/AuthGate'
@@ -14,6 +15,13 @@ function AppFrame() {
   const { user } = useAuth()
   const { pathname } = useLocation()
   const student = user?.role === 1
+  const workspaceName = student ? '学生阅读' : '教师工作台'
+  useEffect(() => {
+    const baseTitle = document.title
+    document.title = `${baseTitle} · ${workspaceName}`
+    return () => { document.title = baseTitle }
+  }, [workspaceName])
+
   return (
     <Layout className="workspace">
       <Layout.Header className="workspace-bar">
@@ -24,7 +32,7 @@ function AppFrame() {
             ...(student ? [{ key: 'study', label: <Link to="/study"><BookOutlined /> 学习</Link> }] : []),
           ]}
         />
-        <Tag color="blue">{student ? '学生阅读' : '教师工作台'}</Tag>
+        <Tag color="blue">{workspaceName}</Tag>
         <ProfileButton />
         <Link to="/logout"><LogoutOutlined /> 退出登录</Link>
       </Layout.Header>

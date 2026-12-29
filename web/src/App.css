@@ -45,7 +45,7 @@
 }
 
 .dashboard-heading, .classes-toolbar, .page-heading, .section-title-row,
-.class-summary, .editor-heading, .editor-label, .editor-bottom,
+.editor-heading, .editor-label, .editor-bottom,
 .class-card-footer, .task-row {
   display: flex;
   align-items: center;
@@ -53,7 +53,7 @@
   gap: 16px;
 }
 
-.page-heading, .section-title-row, .editor-heading, .editor-bottom, .class-summary {
+.page-heading, .section-title-row, .editor-heading, .editor-bottom {
   flex-wrap: wrap;
 }
 
@@ -64,7 +64,6 @@
 }
 
 .breadcrumbs { flex-wrap: wrap; }
-.class-summary { justify-content: flex-start; }
 .dialog-actions { justify-content: flex-end; }
 .editor-actions { flex-wrap: wrap; }
 .page-heading p, .editor-heading p, .empty-state p { margin-top: 8px; }
@@ -83,7 +82,7 @@
 }
 
 .class-card .ant-card { height: 100%; }
-.class-card h2 { margin: 16px 0 8px; }
+.class-card p { margin-top: 8px; }
 .class-card-footer {
   border-top: 1px solid var(--ant-color-border-secondary);
   color: var(--ant-color-primary);
