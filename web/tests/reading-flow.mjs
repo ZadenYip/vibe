@@ -193,7 +193,6 @@ async function read(student) {
 async function review(student) {
   await student.locator('a[href="/study"]').click()
   await button(student, '开始学习').press('Enter')
-  await visible(student, 'AI 简单例句')
   assert.equal(await student.locator('.example-english').innerText(), 'We ate lunch on the river bank.')
   assert.equal(await student.getByText('河岸', { exact: true }).count(), 0)
   await button(student, '查看答案').press('Enter')

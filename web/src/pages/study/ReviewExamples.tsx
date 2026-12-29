@@ -59,16 +59,13 @@ export default function ReviewExamples({ card, answer, disabled }: Props) {
   if (!generated && !contexts.length && !(answer && canGenerate)) return null
   const showDictionary = !generated || (answer && dictionary)
   return <div className="study-examples">
-    {generated && <div>
-      <Typography.Text type="secondary" className="example-label">AI 简单例句</Typography.Text>
-      <Flex vertical gap={12}>
-        {items.slice(0, answer && expanded ? items.length : 1).map(item =>
-          <div key={item.sentence}>
-            <div lang="en" className="example-english"><Highlight {...item} /></div>
-            {answer && <p lang="zh-CN">{highlightTranslation(item, targetDefinition)}</p>}
-          </div>)}
-      </Flex>
-    </div>}
+    {generated && <Flex vertical gap={12}>
+      {items.slice(0, answer && expanded ? items.length : 1).map(item =>
+        <div key={item.sentence}>
+          <div lang="en" className="example-english"><Highlight {...item} /></div>
+          {answer && <p lang="zh-CN">{highlightTranslation(item, targetDefinition)}</p>}
+        </div>)}
+    </Flex>}
     {showDictionary && contexts.length > 0 && <div>
       {generated && <Typography.Text type="secondary" className="example-label">词典例句</Typography.Text>}
       <Flex vertical gap={12}>
