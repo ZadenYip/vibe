@@ -39,6 +39,20 @@ class ClassDetail(ClassRead):
     member_count: int
 
 
+class MemberRead(BaseModel):
+    student_id: int
+    login_id: str
+    nickname: str
+
+
+class MemberPage(BaseModel):
+    members: list[MemberRead]
+    member_count: int
+    total: int
+    page: int
+    total_pages: int
+
+
 class JoinLinkReq(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

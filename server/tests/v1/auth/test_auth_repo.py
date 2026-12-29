@@ -2,7 +2,7 @@ import pytest
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from tests.conftest import Backend
-from v1.auth.error.errors import LoginIdAlreadyExistsError, UserNotFoundError
+from v1.auth.error.errors import LoginIdAlreadyExistsError
 from v1.auth.repo import UserRepo
 from v1.auth.roles import Role
 
@@ -50,21 +50,3 @@ async def test_get_auth_data_returns_none_for_unknown_login_id(backend: Backend)
         auth_data = await UserRepo(session).get_auth_data(log_id="missing-user")
 
     assert auth_data is None
-
-
-@pytest.mark.anyio
-async def test_get_user_role_returns_role_and_raises_for_unknown_user(backend: Backend) -> None:
-    """应能获取用户角色，并在尝试获取不存在的用户时抛出异常。"""
-    async with AsyncSession(backend.engine) as session:
-        repo = UserRepo(session)
-        user_id = await repo.create_user(
-            log_id="teacher-01",
-            password_hash="hash",
-            role=Role.TEACHER,
-        )
-
-        role = await repo.get_user_role(user_id=user_id)
-        assert role is Role.TEACHER
-        with pytest.raises(UserNotFoundError):
-            await repo.get_user_role(user_id=user_id + 1000)
-

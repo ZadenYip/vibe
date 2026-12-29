@@ -3,14 +3,17 @@ from datetime import datetime
 from typing import AsyncGenerator, cast
 from uuid import UUID
 
-from sqlalchemy import ScalarResult, exists, func, literal, update
+from sqlalchemy import ScalarResult, delete, exists, func, literal, or_, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from v1.auth.models import User
 from v1.classes.models import Class, ClassInvite, ClassMember
 from v1.classes.errors import InviteNotFoundError
-from v1.classes.schemas import ClassRead
+from v1.classes.schemas import ClassRead, MemberPage, MemberRead
+
+MEMBER_PAGE_SIZE = 10
 
 
 class ClassRepo:
@@ -127,6 +130,36 @@ class ClassRepo:
             .where(ClassMember.class_id == class_id)
         )
         return result.one()
+
+    async def list_members(self, *, class_id: int, page: int, query: str) -> MemberPage:
+        in_class = col(ClassMember.class_id) == class_id
+        matches = or_(
+            col(User.nickname).icontains(query, autoescape=True),
+            col(User.login_id).icontains(query, autoescape=True),
+        )
+        join_user = col(ClassMember.user_id) == col(User.id)
+        counts = await self._session.exec(
+            select(func.count(), func.count().filter(matches))
+            .select_from(ClassMember)
+            .join(User, join_user)
+            .where(in_class)
+        )
+        member_count, total = counts.one()
+        total_pages = (total + MEMBER_PAGE_SIZE - 1) // MEMBER_PAGE_SIZE
+        page = min(page, max(1, total_pages))
+        rows = await self._session.exec(
+            select(col(User.id).label("student_id"), User.login_id, User.nickname)
+            .select_from(ClassMember)
+            .join(User, join_user)
+            .where(in_class, matches)
+            .order_by(col(User.nickname), col(User.id))
+            .offset((page - 1) * MEMBER_PAGE_SIZE)
+            .limit(MEMBER_PAGE_SIZE)
+        )
+        return MemberPage(
+            members=[MemberRead.model_validate(row) for row in rows.mappings()],
+            member_count=member_count, total=total, page=page, total_pages=total_pages,
+        )
 
     async def soft_delete_owned_class(
         self, *, class_id: int, teacher_id: int, deleted_at: datetime
@@ -251,8 +284,10 @@ class ClassRepo:
         return result.one()
 
     async def delete_membership(self, *, class_id: int, student_id: int) -> bool:
-        membership = await self._session.get(ClassMember, (class_id, student_id))
-        if membership is None:
-            return False
-        await self._session.delete(membership)
-        return True
+        result = await self._session.exec(
+            delete(ClassMember).where(
+                col(ClassMember.class_id) == class_id,
+                col(ClassMember.user_id) == student_id,
+            )
+        )
+        return result.rowcount == 1

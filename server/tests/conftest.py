@@ -9,6 +9,7 @@ from fastapi import FastAPI, Response
 from httpx import ASGITransport, AsyncClient
 from redis.asyncio import Redis
 from sqlalchemy import text
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from testcontainers.community.postgres import PostgresContainer
 from testcontainers.community.redis import RedisContainer
@@ -17,6 +18,9 @@ from error.handlers import register_exception_handlers
 from log.logger import register_logger
 from v1.auth import router as auth_router
 from v1.classes import router as classes_router
+from v1.reading_tasks import router as reading_tasks_router
+from v1.reading_tasks.http_errors import register_reading_task_errors
+from v1.study import router as study_router
 
 
 AnyIOBackend = tuple[str, dict[str, Callable[[], asyncio.AbstractEventLoop]]]
@@ -38,23 +42,15 @@ def anyio_backend() -> AnyIOBackend:
 
 @pytest.fixture(scope="session")
 def postgres_container() -> Iterator[PostgresContainer]:
-    schema_path = (
-        Path(__file__).resolve().parents[2]
-        / "docker"
-        / "pg"
-        / "init-scripts"
-        / "000_schema.sql"
-    )
-    if not schema_path.is_file():
-        raise FileNotFoundError(f"PostgreSQL schema file not found: {schema_path}")
-
-    with PostgresContainer(
-        "postgres:18.6-alpine", driver="psycopg"
-    ).with_volume_mapping(
-        str(schema_path),
-        "/docker-entrypoint-initdb.d/000_schema.sql",
-        mode="ro",
-    ) as container:
+    scripts = Path(__file__).resolve().parents[2] / "docker" / "pg" / "init-scripts"
+    container = PostgresContainer("postgres:18.6-alpine", driver="psycopg")
+    # Keep local demo accounts out of the isolated test database.
+    for name in ("000_schema.sql", "001_learning.sql", "002_review.sql", "003_generated_examples.sql"):
+        path = scripts / name
+        if not path.is_file():
+            raise FileNotFoundError(path)
+        container.with_volume_mapping(str(path), f"/docker-entrypoint-initdb.d/{name}", mode="ro")
+    with container:
         yield container
 
 
@@ -72,8 +68,11 @@ async def app_backend(
 ) -> AsyncGenerator[Backend, None]:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+        pg_url = make_url(postgres_container.get_connection_url(driver="psycopg"))
+        if pg_url.host in {"localhost", "::1"}:
+            pg_url = pg_url.set(host="127.0.0.1")
         engine = create_async_engine(
-            postgres_container.get_connection_url(driver="psycopg"),
+            pg_url,
             connect_args={"connect_timeout": 5},
         )
         redis_host = redis_container.get_container_host_ip()
@@ -101,8 +100,11 @@ async def app_backend(
     app = FastAPI(lifespan=lifespan)
     register_logger(app)
     register_exception_handlers(app)
+    register_reading_task_errors(app)
     app.include_router(auth_router.router, prefix="/v1")
     app.include_router(classes_router.router, prefix="/v1")
+    app.include_router(reading_tasks_router.router, prefix="/v1")
+    app.include_router(study_router.router, prefix="/v1")
 
     @app.get("/healthz")
     async def healthz() -> Response:
@@ -122,7 +124,13 @@ async def app_backend(
 
 
 @pytest.fixture
-async def backend(app_backend: Backend) -> Backend:
+def no_external_model(monkeypatch):
+    for name in ("OPENAI_MODEL", "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_REASONING_EFFORT", "EXAMPLES_REVIEW"):
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture
+async def backend(app_backend: Backend, no_external_model) -> Backend:
     async with app_backend.engine.begin() as connection:
         result = await connection.execute(
             text("SELECT tablename FROM pg_tables WHERE schemaname = :schema"),

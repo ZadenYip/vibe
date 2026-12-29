@@ -19,11 +19,12 @@ class UserSession(BaseModel):
 
 SESSION_COOKIE_NAME = "__Host-session_id"
 SESSION_TTL_SECONDS = 24 * 60 * 60
+SessionCookie = Annotated[str | None, Cookie(alias=SESSION_COOKIE_NAME)]
 
 
 async def get_current_user(
     redis: RedisDep,
-    session_id: Annotated[str | None, Cookie(alias=SESSION_COOKIE_NAME)] = None,
+    session_id: SessionCookie = None,
 ) -> UserSession:
     """Resolve the current user from the Redis-backed login session."""
     if not session_id:

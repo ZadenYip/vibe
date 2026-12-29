@@ -1,0 +1,27 @@
+.class-members {
+  padding-top: 8px;
+  overflow-wrap: anywhere;
+}
+
+.member-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 8px 0 0;
+  max-height: min(440px, 48vh);
+  overflow-y: auto;
+}
+
+.member-list li {
+  padding-block: 12px;
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+
+.member-list button {
+  flex-shrink: 0;
+}
+
+.member-empty {
+  padding-block: 32px;
+  text-align: center;
+  color: var(--ant-color-text-secondary);
+}

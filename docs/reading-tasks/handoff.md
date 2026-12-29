@@ -1,102 +1,167 @@
-# 阅读任务接手指南
+# 阅读任务交接
 
-[返回阅读任务模块总览](../reading-tasks.md)
-
-更新日期：2026-12-08
+[模块总览](../reading-tasks.md) · [用户验收指南](user-acceptance.md) · [47 项手工清单](manual-acceptance.md) · [接口约定](api.md) · [恢复现场](#恢复现场) · [验证记录](#验证记录)
 
 ## 本轮交接
 
-- 首期功能范围、接口契约、表设计和验收场景已经整理完毕，业务代码尚未开始。详情见[接口约定](api.md)、[表设计](data-model.md)和[验收清单](acceptance.md)。
-- 新增[代码结构文档](code-structure.md)，规划服务端、前端、数据库和测试目录。Python 业务接口默认按 Controller、Service、Repo 分层，简单或特殊场景按实际需要处理，避免增加纯转发层。
-- 教师首期包含登录、班级列表与创建、任务列表、草稿编辑与发布、已发布任务编辑，以及教师统计接口和页面。学生侧首期交付任务列表与详情 API，学生页面、计时和查词建卡留待后续阶段。
-- 草稿有待保存、保存中或保存失败的改动时，站内离开可以取消，刷新或关闭时使用浏览器原生提示。重新打开恢复服务端最近成功保存的内容。已发布任务编辑页只提交实际改动。空 `PATCH {}` 的实现默认值是通过权限与发布状态检查后返回当前任务，保留原更新时间。
-- 工作区包含未提交的阅读任务文档修改，接手时保留。
-- 最近检查时 Docker daemon 未运行，Testcontainers 集成测试和 Compose 演示尚未验证。运行容器测试前需要启动 Docker Desktop。
+**2026-12-29 · 手工验收中。** 仓库 `ZadenYip/vibe`。本轮集成分支 `feature/reading-tasks` 合入 `main` 后，后续验收以 `main` 为基准。最近两项改动是移除学生个人资料中的昵称可见性提示（`d8bc123`）和调整教师端「在班学生汇总」卡片（`9fcf958`）。用户已试用查词、问答、学习卡和统计，修复后的体验仍待本人复验。[验收记录](user-acceptance.md#验收记录)尚未填写，不能据此推断哪些步骤已通过。
 
-## 接手起点
+**用户已明确，学习卡只高亮 AI 生成的例句。** 词典例句的英文、译文都保留普通文本。截图中 “Thompson Stables are running three horses in the next race.” 属于词典例句，`running` 没有加粗符合预期。扩展到词典例句的本地提交 `6cf1916` 已撤回，从未推送，无需恢复或补推。阅读页选词时的原句高亮保持不变。
 
-开始业务编码时，先按[表设计](data-model.md#唯一约束索引与事务)更新[初始化 SQL](../../docker/pg/init-scripts/000_schema.sql)。使用现有 Testcontainers fixture 创建独立的新 PostgreSQL 测试库，保留现有开发数据卷。优先验证同班并发开稿只生成一份任务和一篇文章，以及保存与发布按事务提交顺序生效。随后接入会话、任务与统计 API，再完成 React 页面。[代码结构](code-structure.md) · [后续顺序](#后续顺序)
+### 下次验收从哪里继续
 
-## 当前进度
+优先看用户新发的截图或反馈。用户询问某个现象的原因时，先解释当前行为和依据。确认要改的内容后再动代码，每个问题单独复现、修复、验证、提交、推送并核对远端。
 
-- 阅读任务、计时、统计、查词、建卡和复习流程已有设计文档，业务代码尚未实现。
-- 教师前后端首期范围已确认，包含登录、班级列表与创建、任务列表、草稿编辑与发布、已发布任务编辑，以及教师统计。教师写操作返回完整八字段对象，教师编辑页与学生阅读页用 `view=FULL` 取正文。任务列表和统计名单每页 10 条，越界返回 `200` 空页并保留请求页码。教师按班级与任务分别处理不可访问错误，学生详情和正文统一用任务错误。[草稿接口](api.md#草稿接口) · [查询与管理权限](api.md#查询与管理权限) · [验收清单](acceptance.md#教师草稿发布与编辑)
-- 个人学习与复习的主要取舍已确认。例句默认显示前三条，可展开查看剩余例句。卡片保存目标词和释义 ID，例句、词性和释义文本通过词典读取。
-- 学习卡片保存 FSRS 调度状态，复习日志仅在评分成功时追加。概览、取卡和评分使用独立接口。取卡不创建 `reviewId`，评分请求携带 `cardId`、`rating` 和客户端提交的 `durationMs`。每个有效评分请求都作为一次评分处理，不提供幂等重试或并发评分保证。
-- 复习队列和评分状态通过 PostgreSQL 处理，不使用 Redis。登录仍沿用当前 Redis 会话，阅读计时仍使用现有 Redis 状态。
-- 提前复习覆盖东八区（UTC+08:00）当天稍后到期的学习或重学卡。`earlyCount` 使用 `queue = 1` 且 `T < due < D`，其中 `D` 为东八区次日零点。`dueCount` 使用 `queue IN (1, 2)` 且 `due <= T`，`newCount` 使用 `queue = 0`。到期卡按 `due`、`id` 升序，新卡按 `created_at`、`id` 升序。概览包含用户确认保留的 `totalCount`。
-- 已收到用户提供的词典四表 schema 和 RN 样例，词条、词性、释义、例句及译文的字段关联已明确。用户已确认词性、释义和例句按各自 ID 升序展示。
-- PostgreSQL 词典官方 ID 和 Epoch 毫秒时间采用 `BIGINT`，词典内部外键采用 `ON DELETE RESTRICT`，已确认。`1786108008142` 为毫秒时间戳。版本号使用 `INTEGER`、文本使用 `TEXT` 的适配方案见表设计。[词典 PostgreSQL 适配](data-model.md#postgresql-适配)
-- 复习取卡返回独立的 `card.content`，由前端固定模板组织正反面。卡片参考 EnLangMemo 字段映射和预置模板，去掉 Audio，使用 `word`、`phonetic.bre`、`phonetic.ame`、`partOfSpeech`、`sourceDefinition`、`targetDefinition` 和 `contexts`。可空文本固定字段并以 `null` 表达，无例句时 `contexts: []`。[复习卡片内容](review.md#复习卡片内容)
-- 公开标量 ID 使用 JSON 数字，资源名 `name` 保持路径字符串。实现前核对词典最大 ID 是否在前端数值安全范围内。
-- 前端采用 React + TypeScript，开发使用 Vite，Compose 演示使用 Nginx 同源代理。端口、健康检查和 Cookie 配置见[前端运行与演示部署](#前端运行与演示部署)。
-- 草稿编辑采用防抖自动保存和手动发布。保存请求按顺序处理，发布等待在途保存并提交最新内容。保存失败保留当前输入并允许重试。已发布任务编辑使用部分更新接口。
-- 教师页面增加 `GET /v1/auth/me` 恢复当前用户与角色状态，`POST /v1/auth/logout` 撤销 Redis 会话并清除 Cookie。首期提供登录，不提供注册页面，教师账户通过现有认证 API 建立。
-- 词典完整数据导入暂缓。收到数据后先编写导入脚本，验证后再整理为 seed SQL。FSRS Python 库版本在复习功能实施时确认并锁定。
+沿用已有学生、班级和文章。有待学卡就从第 12 步继续，**翻面后先别评分**。没有待学卡时先看学习概览或回到阅读页，无需重置进度。
 
-## 后续顺序
-
-1. 开始业务编码后，先更新 PostgreSQL 初始化 SQL，在独立测试库验证。再实现会话、草稿、发布、修改、师生任务查询与教师统计接口，最后接入 React 页面并验收。
-2. 收到完整词典数据后编写独立导入脚本，按已提供映射和 RN 样例校验 ID、拼写、必填字段、关联完整性与排序。验证通过后再生成或整理为 seed SQL。
-3. 实现复习功能时，按[学习卡片表](data-model.md#learning_cards)和[复习日志表](data-model.md#review_logs)建表，服务端使用 Python `fsrs` 库并锁定依赖版本。`due`、`last_review` 和 `review_time` 使用 `TIMESTAMPTZ(3)`。
-
-## 前端运行与演示部署
-
-- 本地前端采用 Vite 开发服务器，页面地址为 `http://localhost:5173`。Vite 将 `/v1` 和 `/healthz` 代理到 FastAPI 的 `http://localhost:8000`，浏览器请求继续使用相对路径和同源 Cookie。
-- FastAPI 在宿主机运行，PostgreSQL 与 Redis 由现有 `docker/compose.yml` 启动。宿主机服务端使用 `localhost` 连接容器发布的数据库端口。Adminer 保持为数据库管理入口。
-- Compose 演示由 `app` profile 启动 API 和 Web。Web 镜像分阶段构建 React 静态资源，再由 Nginx 提供页面并将 `/v1`、`/healthz` 转发给 API。Web 发布到宿主机 `8081` 端口，浏览器访问 `http://localhost:8081`。现有 Adminer 保持使用 `8080`。数据库与 Redis 使用 Compose 服务名供 API 容器连接。
-- API 和 Web 加入现有 Compose 文件的 `app` profile，默认启动仍用于本地开发依赖。完整演示从仓库根目录执行 `docker compose -f docker/compose.yml --profile app up --build`。实现时为 API 增加容器健康检查，并让 Web 等待 API 健康后启动。
-- 登录 Cookie 使用 `Secure`、`SameSite=Strict` 和 `__Host-` 前缀。浏览器对 `localhost` 的本地开发和演示访问支持 Secure Cookie。其他主机名部署由外部 HTTPS 反向代理终止 TLS，并将请求转发给 Compose Web 服务。
-- `web` 和 API 容器构建文件、Nginx 配置、Vite 代理以及 Compose profile 属于实施阶段工作。实施时沿用上述入口路径，并验证登录、刷新、退出和 API 错误响应。
-
-## 已确认的业务约定
-
-| 功能 | 约定 |
+| 验收入口 | 操作和预期 |
 | --- | --- |
-| 发布与修改 | 每班最多一份草稿。发布沿用任务 ID。修改已发布任务时，只更新请求中出现的字段。同一字段以最后一次成功保存为准。 |
-| 阅读与计时 | 师生共用班级任务列表。打开详情只展示要求，学生收到 `:enter` 的 `204` 后才读取正文和启动计时。计时按 `windowId` 管理窗口接管。 |
-| 查词与建卡 | 先查询选中拼写，再尝试原形。点击释义的「加入学习」才提交 `defId`。学生和释义全局唯一一张卡，首次建卡才增加任务新增释义数，并保存首次来源。 |
-| 词典关联与顺序 | `sense_id` 关联 `definitions.def_id`，词性经 `word_pos_id` 关联，例句经 `examples.def_id` 关联。词性、释义和例句分别按 `pose_id`、`def_id`、`exp_id` 升序展示。 |
-| 词典 PostgreSQL 适配 | 官方 ID 与 Epoch 毫秒时间使用 `BIGINT`，词典内部外键采用 `ON DELETE RESTRICT`。 |
-| 卡片归属 | 卡片属于学生个人。退班或来源班级删除后，学生仍可学习和复习自己的卡片，权限按登录学生与卡片归属校验。 |
-| 卡片内容与渲染 | 复习取卡返回独立的 `card.content`，前端通过固定模板组织正反面。采用 `word`、英美音标、词性、释义和有序例句字段，可空文本返回 `null`，不包含 Audio。 |
-| 复习评分请求 | 评分请求携带 `cardId`、`rating` 和客户端 `durationMs`。评分日志仅追加，每个有效请求均作为一次新评分处理。 |
-| 复习基础设施 | 复习数据和队列使用 PostgreSQL，登录会话与阅读计时沿用现有 Redis。复习流程不使用 Redis，也不提供并发或幂等处理。 |
-| 前端栈与运行 | 新建 React + TypeScript 学习页。本地用 Vite 代理 `/v1` 和 `/healthz`，Compose `app` profile 用 Nginx 提供静态页并代理同一路径。浏览器入口分别为 `localhost:5173` 和 `localhost:8081`，Adminer 保持在 `localhost:8080`。 |
-| 例句展示 | 通过 `sense_id` 实时读取词典内容。默认展示前三条例句，「查看更多例句」展开剩余内容。卡片保存目标词，不保存例句快照或选择状态。缺少例句时展示目标词。 |
-| FSRS 状态 | 调度状态保存在卡片记录。字段及状态值见[表设计](data-model.md#learning_cards)。每日新卡不设上限。 |
-| 复习队列 | 普通取卡先到期卡后新卡。学习或重学卡可在本轮再次出现。到期卡和新卡都做完后，可提前复习东八区当天稍后到期的学习或重学卡，最早到期优先。当天范围截至次日零点之前。 |
-| 学习页刷新 | 直接复用 `POST /v1/study:draw` 重新取卡。耗时从前端本次展示开始计算，未评分且仍符合条件的原卡片可以再次出现。 |
-| 复习评分 | 四档评分映射 `Again`、`Hard`、`Good`、`Easy`。日志采用 EnLangMemo 的评分后状态字段，耗时由客户端提交。卡片调度更新和日志写入在同一事务完成，日志 ID 由数据库生成。 |
-| 复习接口 | `GET /v1/study/overview` 查询数量，`POST /v1/study:draw` 取卡，`POST /v1/study:review` 评分。取卡只返回卡片，空队列返回 `200` 和 `card: null`。每个合法评分请求都作为一次新评分处理，不提供幂等或并发评分保证。 |
-| 教师登录与会话 | 页面使用现有登录接口，`GET /v1/auth/me` 返回当前用户数字 `id` 与 `role`，`POST /v1/auth/logout` 撤销当前 Redis 会话并清除登录 Cookie。 |
-| 教师自动保存 | 草稿编辑防抖后整份保存，单次只运行一个保存请求。发布前完成在途保存并写入最新输入，失败则保留输入并阻止发布，供老师重试。已发布任务的编辑使用 `PATCH` 部分更新。 |
+| [12、AI1 · 学习卡](user-acceptance.md#复习与统计) | 选标有「AI 简单例句」的卡。正面例句只见英文，点「查看答案」后首句不移动，译文紧跟英文。「银行」卡上的 `bank account` 译为「银行账户」时只高亮「银行」。展开三句逐句核对，再点「查看词典例句」确认词典例句未高亮。词性、释义和复习记录仍在下方。 |
+| [AI2 · 重新生成](user-acceptance.md#接入真实-ai-才做) | 先保存首批三句和复习记录，再点「重新生成例句」。核对新例句的义项、对应译词、难度和译文。失败应保留旧句，评分次数与到期时间不变。要比较两名学生的共享与个人例句，先按[清单 E3](manual-acceptance.md#shared-examples)准备。 |
+| [16 · 学习概览](user-acceptance.md#继续评分) | 「近七天趋势」的日期、新增义项、复习次数三列表头应与卡片同色，保留下分隔线。刚跨过北京时间零点时，前一天的数据应留在对应日期，按实际建卡和评分日期核对。 |
+| [09–10 · 查词](user-acceptance.md#阅读与建卡) | 查 `bank` 看英、美音标同行。查 `run` 看词性分框、释义分隔和例句英上中下。重查已建卡的释义应显示禁用的「已加入」，同词其他释义仍能加入。 |
+| [08 · 原句问答](user-acceptance.md#阅读与建卡) | 选第二个 `bank` 所在的 `bank of the river`，核对回答是否用原文解释「河岸」。追问「为什么不是银行？」检查上下文、粗体和换行。关闭后在同一句重开，对话应为空。 |
 
-## 实现前需核对
+### 本轮改动与判断依据
 
-- 读取适用的 `AGENTS.md`，核实仓库状态和实际 PostgreSQL 数据库结构。
-- 当前 `docker/pg/init-scripts/000_schema.sql` 仍是创建即发布结构。教师草稿实施时更新此初始化脚本，在独立测试库验收，并保留现有开发数据卷。
-- 词典源 schema 和 RN 样例已提供，字段关联、排序、官方 ID 与毫秒时间的 `BIGINT` 类型及内部外键删除策略已确认。卡片内容字段采用当前文档约定，完整数据导入时检查唯一性、关联完整性和公开数值 ID 精度。
-- `web` 目录仍待搭建。实施时新增教师首期页面、Vite 本地代理、API 容器构建配置和 Nginx 代理配置。
-- 当前认证 API 没有获取当前用户或退出登录接口。教师页面实施时增加 `GET /v1/auth/me` 和 `POST /v1/auth/logout`，覆盖刷新后的角色恢复与 Redis 会话撤销。
-- 个人学习接口错误响应、字段校验和空队列响应见[复习接口约定](api.md#个人学习与复习接口)。实施时为 `503 SERVICE_UNAVAILABLE` 覆盖认证、Redis 和数据库依赖故障。
-- 登录会话读取 Redis 失败时，当前代码记录日志后重新抛出。异常处理器尚无阅读模块 `503` 映射，实现时要覆盖认证阶段的依赖故障。
-- `server/src/infra/pg/pg.py` 的 `pool_timeout` 与 `connect_timeout` 均为 5 秒。这是连接超时配置，不代表业务操作有整体执行时限。
-
-## 代码入口
-
-| 入口 | 用途 |
+| 已推送提交 | 变更和排查入口 |
 | --- | --- |
-| [代码结构](code-structure.md) | Python Controller、Service、Repo 分层约定，以及首期服务端、前端和测试目录 |
-| [班级模块](../../server/src/v1/classes/)与[班级 API](../../server/src/v1/classes/classes-api.md) | 现有模型、仓储、服务、路由、权限和错误响应约定 |
-| [登录模块](../../server/src/v1/auth/) | 登录 Cookie 与会话身份，沿用现有认证方式 |
-| [PostgreSQL 初始化脚本](../../docker/pg/init-scripts/000_schema.sql) | 当前数据库结构和类型约定 |
-| [Redis 客户端](../../server/src/infra/redis.py)与[数据库会话](../../server/src/infra/pg/pg.py) | Redis 客户端和异步数据库会话 |
-| [异常处理器](../../server/src/error/handlers.py) | 现有异常映射及新接口错误处理入口 |
+| `fd11aad` | [近七天趋势](../../web/src/pages/study/StudyStats.tsx)只改表头底色，跟随 Ant Design 容器背景。绿条是新增义项，蓝条是复习次数。两列共用七天内最大的单日数值作为满格，最小分母为 1。最大值为 2 时，新增 1 显示半条，复习 2 显示整条。条长反映相对数量，与目标完成率无关。 |
+| `8fb6d1c` | [AI 例句](../../web/src/pages/study/ReviewExamples.tsx)翻面后，英文 `targetForm` 和中文对应词使用同一高亮样式。[生成与复核](../../server/src/v1/study/simple_examples.py)支持可选的 [`targetTranslation`](api.md#生成简单例句)，例如 `banks` 对应「两岸」。无标注时用当前义项的中文释义匹配，仅在能唯一定位时高亮。无需迁移或批量重生成。 |
+| `beb614e` | [查词浮窗](../../web/src/pages/reading-tasks/DictionaryText.tsx)英美音标同行，间隔 16px。仅有一种时只显示已有项。 |
+| `92fef73` | [查词测试](../../web/tests/questions.test.mjs)等待浮窗获得焦点再测量，失败后也清理浮窗。缩放动画中可能量到不足 4px 的间距，页面最终间距仍为 4px。 |
 
-## 已废弃提案
+### 后续顺序
 
-- 旧的「不做草稿、创建即发布」方案已废弃。
-- 旧发布 Redis 去重提案中的 `idempotencyKey`、60 秒 TTL、`409 PUBLISH_IN_PROGRESS`、10 秒执行上限和故障重试规则，不属于当前发布契约。
-- 草稿直接使用任务和文章记录，不增加草稿表、保存版本号、发布去重表或正文历史版本表。
-- 多窗口编辑不增加内容合并、备份或专门的故障恢复流程。阅读计时使用的 `windowId` 和 Redis 规则继续有效。
+1. 复验后按[用户验收指南](user-acceptance.md)未完成的编号继续。真实模型仍需人工检查「银行」「河岸」两组例句和回答依据。区分首次生成、复用共享例句和个人重新生成，看到缓存不能证明发生了新调用。
+2. 精确核对首次建卡和统计时用新学生和临时班级。多查一次词会多计一次，已建卡的同一义项不会重复计入。按[完整清单](manual-acceptance.md)补验成员管理、统计筛选、词形还原、评分轮换、窄屏和失败重试。两份清单的计数前提不同。
+3. 退班、重入和删班放最后。还需复测就保留班级和邀请。只在用户确认后删除本轮临时班，保留原有「阅读测试班」。问题记录应包含步骤、时间、视口、实际结果和脱敏截图。
+
+### 新会话从哪里开始
+
+> 读 docs/reading-tasks/handoff.md，继续陪我手工验收。合入 main 后从最新 main 开短期修复分支。我问原因时先解释。对确认要修的问题逐项复现、修复、验证、提交、推送并核对远端。只高亮 AI 例句，词典例句保持原样。保留本地改动和服务，不改开发库、词库或模型配置。
+
+## 恢复现场
+
+先读 [AGENTS.md](../../AGENTS.md) 和 [DESIGN.md](../../DESIGN.md)。用户使用 **Git Bash**，以下命令均从仓库根目录执行。
+
+```bash
+git status -sb
+git diff --stat
+git diff --cached --stat
+git fetch origin
+git rev-list --left-right --count origin/main...HEAD
+git log -6 --oneline --decorate
+```
+
+- 保留用户未暂存的 `.gitignore` 和未跟踪的 `.vscode/`。只暂存本项文件，避开 `.env`、`tmp/`、词典和毕业设计材料。保持 `main` 和其他分支不变。
+- 合入主线后，有确认要修的问题时从 `origin/main` 新建短期分支。提交前检查 `git diff --cached --check` 和待提交文件。确认当前为修复分支后用 `git push -u origin HEAD`，核对 `git rev-parse HEAD` 与 `git ls-remote origin "refs/heads/$(git branch --show-current)"` 的提交号。后续 PR 以 `main` 为目标。
+- 前端沿用 Ant Design React、简体中文和[共享主题](../../web/src/main.tsx)。先查桌面，再查 390px、320px，覆盖键盘、加载、空状态、错误、间距和溢出。文字至少 12px，自定义间距取 4px 或 6px 的倍数。
+
+### 当前配置和约定
+
+- **本机服务**　保留用户当前运行的服务、开发库和模型配置。未经明确要求不启动或重启开发服务，不写开发库、不清卷。换库时按[环境准备 P1](manual-acceptance.md#开始前)核对 `generated_examples` 表，即使关闭模型也需要此表。取卡用无请求体的 `POST /v1/study:draw`。
+- **模型**　此前本机配置为 AixHan、`gpt-6.2-sol`、中度推理和例句复核。问答、生成和复核共用[模型配置](../../server/src/infra/chat.py)。真实调用可能计费，默认用模拟响应。密钥留在本机 `server/.env`，不抄入文档、日志或提交。
+- **词典**　已向用户提供 Git Bash 导入命令并验证过本机 PostgreSQL 连接。助手未执行导入，用户随后已展示 `bank`、`run` 词条。当前库的四表总量未核实，不能据此判断完整导入状态。`tmp/dictionary.jsonl` 以往离线校验为 67,984 个词条、73,208 个词性、99,244 个释义、129,186 条例句。需要时按[导入指南](dictionary-import.md)核对，勿重复导入演示词条或完整词库。
+- **范围**　[任务书八项基本功能](requirements-review.md#八项功能对照)均有实现。独立「我的词库」、编辑班级信息、暂停或删除卡片、打卡等不列入本轮验收。演示部署暂缓。
+
+## 验证记录
+
+下表是分批运行的结果，按改动列出。自动化通过不代替用户手工验收。生成、复核和原句问答使用模拟响应，未验证真实模型质量、真实手机或部署代理。
+
+| 验证范围 | 结果 | 本机证据 |
+| --- | --- | --- |
+| `fd11aad` 学习页 | 回到该版本后重新构建，学习页 23 项通过。表头 12px、下边线 1px，三档宽度均与卡片底色一致 | `tmp/trend-headers-<宽度>.png` |
+| `8fb6d1c` AI 例句译词 | 学习页 23 项、后端学习模块 66 项、师生联调 3 项通过。覆盖有无标注、重复译词、失败重试及旧请求返回 | `tmp/translation-bank-<宽度>.png` 和下方联调记录 |
+| `beb614e` 查词浮窗 | 查词及问答 21 项通过。另测双音标、单音标、无音标和超长音标 | `tmp/bank-phonetics-<宽度>.png` |
+| `92fef73` 浮窗测量 | 学习与查词问答合计 43 项通过。三档宽度各测 8 次，双语例句间距均为 4px | [查词与问答测试](../../web/tests/questions.test.mjs) |
+
+2026-12-29 在 `9fcf958` 上进行合并前回归。前端构建通过，四组测试共 72 项通过（班级 11、邀请 17、问答 21、学习 23）。后端 215 项通过，另跑师生联调 3 项通过。仍有 Oxlint 的 Fast Refresh 提示、构建包体积及后端测试警告。
+
+### 师生主流程联调
+
+2026-12-29 复跑。Chromium 中教师、学生使用独立会话，依次验证 1440×900、390×640、320×640。浏览器通过真实 Cookie 访问临时 FastAPI，PostgreSQL 和 Redis 使用隔离容器，每轮仅预置 [bank 和 river](../../docker/pg/demo/reading.sql)。
+
+- 教师注册、建班、邀请。学生从链接注册，错误暗号后可重试。教师刷新恢复草稿，发布后学生才看到任务。
+- 学生从第二个 `bank` 打开词典并追问，返回后加入「河岸」。重查时该义项显示禁用的「已加入」，「银行」仍可加入。
+- 翻面展开三句，依次高亮「河岸」「两岸」「河岸」。评分「很轻松」后只有一张卡和一条 4 分日志。三轮阅读时长依次为 30、30、31 秒，每轮查词 2 次、新增 1 个释义，页面与数据库一致。教师筛选「无记录」后名单为空。
+
+每个宽度在 `tmp/reading-flow/<宽度>/` 有 9 张截图及 `result.json`。翻面看 `07-review.png`，学习概览看 `08-overview.png`。复跑会覆盖同名文件，上一轮联调已另存 `tmp/reading-flow-before-merge-20261229-215757/`。临时账号不能用于手工验收。
+
+### 四个重点场景
+
+以下是[开题报告重点用例](requirements-review.md#联调与论文材料)的历史证据。卡片编号、评分用时和到期时间只代表单次运行。[学习接口回归](../../server/tests/v1/study/test_study_api.py)覆盖前三项。
+
+#### 同词不同义分别评分
+
+`ff40daf` · `read` 的「攻读」和「解读」各建一张卡，分别评 4 分和 1 分。两条日志各属一张卡，评分和到期时间互不影响，概览两档各占 50%。见 `tmp/independent-1224.json` 和同前缀截图。
+
+#### 跨文章重复加入同一义项
+
+`0aa0df0` · 两篇文章重复加入 `read`「攻读」，保留首篇来源、到期时间和唯一评分日志。两篇各查词一次，新增分别为 1、0。另测 `ran` 与 `run` 共享「经营」义。见 `tmp/duplicate-1224.json` 和同前缀截图。
+
+#### 例句生成超时重试
+
+`3909e82` · 模拟超时返回 503，旧个人例句仍可用。同卡重试成功后替换例句，调度和评分日志未变。切卡后旧响应不会覆盖新卡。见[学习页测试](../../web/tests/study.test.mjs)、`tmp/timeout-1224.json` 和同前缀截图。
+
+#### 长文问答返回原位
+
+`edb27fa` · 短语直问和词典提问两种入口，分别在回答后、等待中和按 Esc 关闭，三种宽度共 18 个组合通过。核对了重复文本、非 BMP 字符偏移、原句位置和返回词典不重复计数。见 `tmp/qa-return-<宽度>.png`。
+
+### 复跑命令
+
+前端测试读取本地构建，需要项目依赖和 Playwright Chromium。后端集成测试需要 Docker。按改动选择命令，师生联调需要实际等待阅读心跳。
+
+```bash
+pnpm --dir web build
+pnpm --dir web test:study
+pnpm --dir web test:questions
+(cd server && ./.venv/Scripts/python.exe -m pytest -o addopts= -q --tb=short tests/v1/study)
+(cd server && ./.venv/Scripts/python.exe -m pytest -o addopts= -q --tb=short tests/reading_flow.py)
+```
+
+[联调入口](../../server/tests/reading_flow.py)创建隔离环境并核对数据库，[浏览器脚本](../../web/tests/reading-flow.mjs)操作页面并保存截图。后端默认全量测试用 `tests` 替换 `tests/v1/study`，师生联调需单独指定文件。前端其余两组用 `pnpm --dir web test:invites` 和 `pnpm --dir web test:classes`。
+
+## 其他验收入口
+
+### 个人资料与昵称
+
+[个人资料](api.md#个人资料与昵称)允许师生修改昵称，去掉首尾空白后为 1–16 个字符。可重名，登录 ID 和角色不变。教师重新查询名单和统计后核对新昵称，见清单 A6。
+
+### 任务标题搜索与返回
+
+[班级详情](../../web/src/pages/classes/ClassPage.tsx)按已发布任务标题筛选后分页。阅读、草稿、编辑和统计页的[返回链接](../../web/src/pages/reading-tasks/taskListLocation.ts)保留原搜索词和任务页码。班级累计数不随筛选变化，见清单 B4。
+
+### 班级成员管理
+
+所属教师可在[成员弹窗](../../web/src/pages/classes/ClassMembers.tsx)按昵称或登录 ID 搜索、取消或确认移除。用同名学生和跨班学生核对只移除指定关系。刷新后失去原班任务权限，已打开窗口按[计时规则](timing.md)处理。重入后恢复历史统计，名单不重复，见清单 A5、G0。
+
+### 任务学情汇总
+
+[教师统计页](../../web/src/pages/reading-tasks/StatsPage.tsx)按全班在班学生汇总，不受分页和筛选影响。有历史记录的已退班学生另列。查词或建卡也会产生记录，不能据此判定读完，见清单 C8、G0。
+
+### 班级新增学习释义总数
+
+[班级累计](workflow.md#数量口径与展示)按学生和义项的首次来源计算。跨任务、跨班级重复加入同一义项只计首次，不同义项分别计数。查词、问答、生成例句和评分不增加此数，见清单 C6、E5、G1、G2。
+
+### 师生注册
+
+[普通注册](api.md#师生注册与邀请入班)默认学生，可选教师。邀请链接只允许注册学生，保留邀请码，确认后入班。登录和注册要求 8–16 位密码，旧库短密码账号可改用新注册账号验收，见清单 A0–A3c。
+
+### 词形还原与候选义项
+
+[查词](api.md#查词与建卡实现)双命中时原词在顶层，原形放在 `lemmaEntry`，按当前学生和释义 ID 返回 `inLearning`。问答仍使用原文选区。临时对话带最近 10 轮成功问答，关闭清空。每名学生每分钟最多 10 次提问，限流与上下文轮数分开计算，见[原句问答](api.md#原句问答)。
+
+### 学生个人学习统计
+
+[个人统计](review.md#个人学习统计)按北京时间零点切日，建卡和成功评分都计入学习天数，同日去重。复习次数按成功评分次数计算。退班、删班保留个人统计，见清单 D5、F6、G1。
+
+### 已完成的单卡复习记录
+
+翻面后打开[复习记录](review.md#查看当前义项的复习记录)，查看当前义项的阶段、累计评分次数、到期时间和最近五次评分，见清单 D2、D4、E5。
+
+### 前端运行与演示部署
+
+本机 Vite 将 `/v1` 和 `/healthz` 代理到 8000。运行方式见[前端说明](../../web/README.md)、[后端说明](../../server/README.md)及[环境准备](manual-acceptance.md#开始前)。演示部署单独保留在 `feature/compose-demo`（[PR #7](https://github.com/ZadenYip/vibe/pull/7)），恢复时再核对模型变量、数据库初始化、代理、登录会话和深链接刷新。
+
+更早的分支快照、逐次回归数字和原始操作记录可用 `git show fd11aad:docs/reading-tasks/handoff.md` 查阅。

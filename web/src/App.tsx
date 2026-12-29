@@ -1,122 +1,65 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
+import { LoadingScreen } from './components/common/ui'
+import { Layout, Menu, Tag } from 'antd'
+import { AppstoreOutlined, BookOutlined, LogoutOutlined, ReadOutlined } from '@ant-design/icons'
+import { createBrowserRouter, Link, useLocation, Outlet, RouterProvider } from 'react-router-dom'
+import { AuthProvider, useAuth } from './pages/auth/AuthContext'
+import AuthGate from './pages/auth/AuthGate'
+import LoginPage from './pages/auth/LoginPage'
+import ProfileButton from './pages/auth/ProfileButton'
 import './App.css'
 
-function App() {
-  const [count, setCount] = useState(0)
+function App() { return <AuthProvider><RouterProvider router={router} /></AuthProvider> }
 
+function AppFrame() {
+  const { user } = useAuth()
+  const { pathname } = useLocation()
+  const student = user?.role === 1
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
+    <Layout className="workspace">
+      <Layout.Header className="workspace-bar">
+        <Link className="brand" to="/"><ReadOutlined />阅读任务</Link>
+        <Menu mode="horizontal" aria-label="主导航" selectedKeys={[pathname.startsWith('/study') ? 'study' : 'classes']}
+          items={[
+            { key: 'classes', label: <Link to="/"><AppstoreOutlined /> 我的班级</Link> },
+            ...(student ? [{ key: 'study', label: <Link to="/study"><BookOutlined /> 学习</Link> }] : []),
+          ]}
+        />
+        <Tag color="blue">{student ? '学生阅读' : '教师工作台'}</Tag>
+        <ProfileButton />
+        <Link to="/logout"><LogoutOutlined /> 退出登录</Link>
+      </Layout.Header>
+      <Layout.Content className="workspace-content"><Outlet /></Layout.Content>
+    </Layout>
   )
 }
+
+
+const router = createBrowserRouter([
+  { path: '/login', element: <LoginPage /> },
+  { path: '/logout', lazy: async () => ({ Component: (await import('./pages/auth/LogoutPage')).default }) },
+  {
+    element: <AuthGate />,
+    hydrateFallbackElement: <LoadingScreen label="正在打开页面" />,
+    children: [{
+      element: <AppFrame />,
+      children: [
+        { path: '/', lazy: async () => ({ Component: (await import('./pages/classes/HomePage')).default }) },
+        { path: '/classes/:classId', lazy: async () => ({ Component: (await import('./pages/classes/ClassPage')).default }) },
+        { element: <AuthGate role={1} />, children: [
+          { path: '/join-class', lazy: async () => ({ Component: (await import('./pages/classes/JoinClassPage')).default }) },
+          { path: '/study', lazy: async () => ({ Component: (await import('./pages/study/StudyPage')).default }) },
+          { path: '/study/review', lazy: async () => ({ Component: (await import('./pages/study/ReviewSession')).default }) },
+          { path: '/classes/:classId/tasks/:taskId', lazy: async () => ({ Component: (await import('./pages/reading-tasks/ReaderPage')).default }) },
+        ] },
+        { element: <AuthGate role={2} />, children: [
+          { path: '/classes/:classId/draft', lazy: async () => ({ Component: (await import('./pages/reading-tasks/DraftEditorPage')).default }) },
+          { path: '/classes/:classId/tasks/:taskId/edit', lazy: async () => ({ Component: (await import('./pages/reading-tasks/PublishedEditorPage')).default }) },
+          { path: '/classes/:classId/tasks/:taskId/stats', lazy: async () => ({ Component: (await import('./pages/reading-tasks/StatsPage')).default }) },
+        ] },
+        { path: '*', lazy: async () => ({ Component: (await import('./pages/NotFoundPage')).default }) },
+      ],
+    }],
+  },
+])
 
 export default App

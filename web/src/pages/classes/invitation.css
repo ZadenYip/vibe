@@ -1,0 +1,37 @@
+.class-actions, .invitation-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.page-content.join-class {
+  max-width: calc(480px + 2 * var(--page-gutter));
+}
+
+.invitation-form, .invitation-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-wrap: anywhere;
+}
+
+.invitation-panel { padding-top: 12px; }
+.invitation-panel p { margin: 0; color: var(--ant-color-text-secondary); }
+.invitation-actions { justify-content: space-between; }
+
+.invitation-value {
+  background: var(--ant-color-fill-quaternary);
+  padding: 8px 12px 12px;
+  border-radius: var(--ant-border-radius);
+}
+
+.invitation-value p {
+  margin-top: 8px;
+  color: var(--ant-color-text);
+  user-select: all;
+}
+
+@media (max-width: 480px) {
+  .invitation-value .invitation-actions { gap: 4px; }
+}

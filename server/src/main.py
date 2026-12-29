@@ -11,6 +11,9 @@ from infra.redis import create_redis_client
 from log.logger import register_logger
 from v1.auth import router as auth_router
 from v1.classes import router as classes_router
+from v1.reading_tasks import router as reading_tasks_router
+from v1.study import router as study_router
+from v1.reading_tasks.http_errors import register_reading_task_errors
 
 
 load_dotenv()
@@ -37,12 +40,15 @@ async def lifespan(app: FastAPI):
 app = FastAPI(lifespan=lifespan)
 register_logger(app)
 register_exception_handlers(app)
+register_reading_task_errors(app)
 
 def register_v1_router(app: FastAPI, router: APIRouter):
     app.include_router(router, prefix="/v1")
 
 register_v1_router(app, auth_router.router)
 register_v1_router(app, classes_router.router)
+register_v1_router(app, reading_tasks_router.router)
+register_v1_router(app, study_router.router)
 
 
 @app.get("/healthz")
