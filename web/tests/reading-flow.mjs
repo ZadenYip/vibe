@@ -179,7 +179,12 @@ async function read(student) {
   const heartbeat = await student.waitForResponse(r => r.url().endsWith(':heartbeat'), { timeout: 50_000 })
   assert.equal(heartbeat.status(), 204)
   await student.getByRole('link', { name: /返回任务列表/ }).press('Enter')
-  await visible(student, '我在本班累计新增 1 个释义')
+  await button(student, '班级信息').press('Enter')
+  const info = student.getByRole('dialog', { name: '班级信息' })
+  await visible(info, '1 人')
+  await visible(info, '累计新增 1 个释义')
+  await student.keyboard.press('Escape')
+  await info.waitFor({ state: 'hidden' })
   const counts = await student.getByText(/查词 2 次 · 新增 1 个释义/).innerText()
   await capture(student, '06-student')
   return counts

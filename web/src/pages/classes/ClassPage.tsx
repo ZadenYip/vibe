@@ -1,4 +1,4 @@
-import { Button, Flex, Input, Tag } from 'antd'
+import { Button, Flex, Input } from 'antd'
 import { useAuth } from '../auth/AuthContext'
 import { formatDuration } from '../../services/api'
 import { useCallback, useEffect, useState } from 'react'
@@ -6,6 +6,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, errorMessage, formatDate, type ClassRoom, type TaskPage, taskIdFromName } from '../../services/api'
 import { ErrorPanel, Pagination, LoadingScreen } from '../../components/common/ui'
 import ClassInvitation from './ClassInvitation'
+import ClassInfo from './ClassInfo'
 import ClassMembers from './ClassMembers'
 import ClassRemoval from './ClassRemoval'
 import { listParams, taskListLocation } from '../reading-tasks/taskListLocation'
@@ -79,24 +80,18 @@ function ClassDetail({ classId, location }: { classId: number; location: ReturnT
       {loading ? <LoadingScreen label="正在读取班级任务" /> : error ? <ErrorPanel message={error} onRetry={() => setLoading(true)} /> : (
         <>
           <div className="page-heading class-heading">
-            <div>
-              <div className="class-summary">
-                <h1>{classroom?.name}</h1>
-                <Tag color="blue">{classroom?.member_count ?? 0} 位学生</Tag>
-                {student && myClassNewSenseCount != null && (
-                  <Tag color="cyan">我在本班累计新增 {myClassNewSenseCount} 个释义</Tag>
-                )}
-              </div>
-              {classroom?.description && <p>{classroom.description}</p>}
-            </div>
-            {student && classroom && <ClassRemoval classroom={classroom} action="leave" />}
-            {classroom && user?.role === 2 && classroom.teacher_id === user.id && <div className="class-actions">
-              <ClassMembers classroom={classroom} onCount={updateCount} disabled={creatingDraft} />
-              <ClassInvitation classroom={classroom} />
-              <Button type="primary" onClick={openDraft} disabled={creatingDraft}>
-                <span aria-hidden="true">＋</span> {creatingDraft ? '正在打开草稿…' : '布置阅读任务'}
-              </Button>
-              <ClassRemoval classroom={classroom} action="delete" disabled={creatingDraft} />
+            <h1>{classroom?.name}</h1>
+            {classroom && <div className="class-actions">
+              <ClassInfo classroom={classroom} newSenseCount={student ? myClassNewSenseCount : undefined} />
+              {student && <ClassRemoval classroom={classroom} action="leave" />}
+              {user?.role === 2 && classroom.teacher_id === user.id && <>
+                <ClassMembers classroom={classroom} onCount={updateCount} disabled={creatingDraft} />
+                <ClassInvitation classroom={classroom} />
+                <Button type="primary" onClick={openDraft} disabled={creatingDraft}>
+                  <span aria-hidden="true">＋</span> {creatingDraft ? '正在打开草稿…' : '布置阅读任务'}
+                </Button>
+                <ClassRemoval classroom={classroom} action="delete" disabled={creatingDraft} />
+              </>}
             </div>}
           </div>
           <section className="section-block task-list-section">

@@ -1,5 +1,5 @@
 import { SearchOutlined, UsergroupAddOutlined } from '@ant-design/icons'
-import { Button, Card, Tag, Input, Modal } from 'antd'
+import { Button, Card, Input, Modal } from 'antd'
 import { useAuth } from '../auth/AuthContext'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -96,7 +96,6 @@ export default function HomePage() {
               {visibleClasses.map((classroom) => (
                 <Link className="class-card" key={classroom.id} to={`/classes/${classroom.id}`}>
                   <Card hoverable>
-                    <Tag color="blue">班级</Tag>
                     <h2>{classroom.name}</h2>
                     {classroom.description && <p>{classroom.description}</p>}
                     <div className="class-card-footer"><span>进入班级</span><span className="class-card-arrow" aria-hidden="true">→</span></div>

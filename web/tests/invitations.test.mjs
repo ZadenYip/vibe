@@ -281,6 +281,8 @@ test('师生注册、班级邀请与加入（模拟接口）', async t => {
     await dialog.getByLabel('班级名称').fill('新教师的阅读班')
     await dialog.getByRole('button', { name: '创建班级' }).click()
     await visible('已创建「新教师的阅读班」')
+    assert.equal(await page.title(), '阅读任务 · 教师工作台')
+    assert.equal(await page.locator('.class-card').getByText('班级', { exact: true }).count(), 0)
     assert.deepEqual(classRequests, [{ name: '新教师的阅读班', description: null }])
   })
 

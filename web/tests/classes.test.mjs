@@ -27,7 +27,7 @@ async function checkLayout(page) {
       }
     }
     const actions = [...document.querySelectorAll(
-      '.class-summary > *, .class-heading button, .ant-modal-footer button, .stats-block [aria-pressed], ' +
+      '.class-heading h1, .class-heading button, .ant-modal-footer button, .stats-block [aria-pressed], ' +
       '.class-members form button[type=submit], .class-members .ant-input-affix-wrapper, .member-list button, ' +
       '.task-search button[type=submit], .task-search .ant-input-affix-wrapper, .workspace-bar > a, .profile-button',
     )].filter(el => el.clientWidth)
@@ -92,8 +92,35 @@ test('个人资料、班级管理与阅读任务（模拟接口）', async t => 
   async function openClass() {
     await page.goto(origin + '/classes/12')
     await page.getByText('暂无已发布任务').waitFor()
-    assert.equal(await page.getByText('我在本班累计新增 0 个释义').count(), user.role === 1 ? 1 : 0)
+    assert.equal(await page.title(), user.role === 1 ? '阅读任务 · 学生阅读' : '阅读任务 · 教师工作台')
+    assert.doesNotMatch(await page.locator('.class-heading').innerText(), /累计新增|位学生/)
   }
+
+  async function checkClassInfo(members, senses) {
+    await button('班级信息').press('Enter')
+    const info = page.getByRole('dialog', { name: '班级信息' })
+    await info.getByText(classroom.name).waitFor()
+    await info.getByText(classroom.description || '暂无说明').waitFor()
+    await info.getByText(members + ' 人', { exact: true }).waitFor()
+    if (senses == null) assert.doesNotMatch(await info.innerText(), /我的学习|累计新增/)
+    else await info.getByText('累计新增 ' + senses + ' 个释义').waitFor()
+    await checkLayout(page)
+    await page.keyboard.press('Escape')
+    await info.waitFor({ state: 'hidden' })
+  }
+
+  await t.test('班级信息独立展示，只有学生看到自己的累计新增释义', async () => {
+    await openClass()
+    await checkClassInfo(3)
+    user = { id: 2, role: 1 }
+    await openClass()
+    for (const width of [1440, 390, 320]) {
+      await page.setViewportSize({ width, height: width === 1440 ? 900 : 640 })
+      await checkClassInfo(3, 0)
+    }
+    await page.setViewportSize({ width: 1440, height: 900 })
+    user = { id: 1, role: 2 }
+  })
 
   await t.test('个人资料支持师生修改昵称、键盘取消、错误重试和窄屏操作', async t => {
     const url = origin + '/v1/auth/profile'
@@ -188,6 +215,7 @@ test('个人资料、班级管理与阅读任务（模拟接口）', async t => 
     expired = true
     await open.click()
     await page.waitForURL(origin + '/login')
+    assert.equal(await page.title(), '阅读任务')
     await page.setViewportSize({ width: 1440, height: 900 })
     user = { id: 1, role: 2 }
   })
@@ -355,7 +383,7 @@ test('个人资料、班级管理与阅读任务（模拟接口）', async t => 
     user = { id: 2, role: 1 }
     await page.goto(second)
     await checkReturn()
-    await page.getByText('我在本班累计新增 5 个释义').waitFor()
+    await checkClassInfo(3, 5)
     await checkLayout(page)
     await link(title).press('Enter')
     await page.getByRole('link', { name: /返回任务列表/ }).waitFor()
@@ -509,7 +537,6 @@ test('个人资料、班级管理与阅读任务（模拟接口）', async t => 
     await input.fill('login-11')
     await button('搜索').click()
     await dialog.getByText('「login-11」匹配 1 人 · 全班 11 人').waitFor()
-    await page.getByText('11 位学生').waitFor()
     const remove = button('移除 student-login-11')
     await remove.press('Enter')
     const confirm = page.getByRole('dialog', { name: '移除班级成员？' })
@@ -541,22 +568,23 @@ test('个人资料、班级管理与阅读任务（模拟接口）', async t => 
     removal.resolve()
     await confirm.waitFor({ state: 'hidden' })
     await button('移除 student-login-1').waitFor()
-    await page.getByText('10 位学生').waitFor()
+    await dialog.getByText('全班 10 人').waitFor()
     assert.equal(await remove.count(), 0)
     assert.deepEqual(deletes, Array(2).fill('/v1/classes/12/members/11'))
     assert.equal(page.url(), origin + '/classes/12')
     await checkLayout(page)
     await input.press('Escape')
     await dialog.waitFor({ state: 'hidden' })
+    await checkClassInfo(10)
     students = []
     await button('班级成员').click()
     await dialog.getByText('班级暂无学生').waitFor()
-    await page.getByText('0 位学生').waitFor()
+    await dialog.getByText('全班 0 人').waitFor()
     await checkLayout(page)
     await page.setViewportSize({ width: 1440, height: 900 })
   })
 
-  await t.test('加载和失败时隐藏累计数，键盘重试及翻页后显示本人的班级累计数', async t => {
+  await t.test('加载和失败时隐藏班级信息入口，重试及翻页后可查看本人的累计数', async t => {
     user = { id: 2, role: 1 }
     const url = origin + '/v1/classes/12/readingTasks*'
     const gate = Promise.withResolvers()
@@ -579,17 +607,17 @@ test('个人资料、班级管理与阅读任务（模拟接口）', async t => 
     })
     await page.goto(origin + '/classes/12')
     await page.getByText('正在读取班级任务').waitFor()
-    assert.equal(await page.getByText(/累计新增/).count(), 0)
+    assert.equal(await button('班级信息').count(), 0)
     gate.resolve()
     await page.getByText('任务暂不可用').waitFor()
-    assert.equal(await page.getByText(/累计新增/).count(), 0)
+    assert.equal(await button('班级信息').count(), 0)
     failed = false
     await page.getByRole('button', { name: /重\s*试/ }).press('Enter')
-    await page.getByText('我在本班累计新增 3 个释义').waitFor()
+    await checkClassInfo(3, 3)
     await checkLayout(page)
     await page.locator('.ant-pagination-item-2').getByRole('button').press('Enter')
     await page.getByText('阅读任务 2').waitFor()
-    await page.getByText('我在本班累计新增 3 个释义').waitFor()
+    await checkClassInfo(3, 3)
     await page.getByText(/查词 0 次 · 新增 2 个释义/).waitFor()
     await page.setViewportSize({ width: 320, height: 640 })
     await checkLayout(page)

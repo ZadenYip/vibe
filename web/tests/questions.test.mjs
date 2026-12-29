@@ -124,7 +124,10 @@ test('阅读原句问答（模拟接口）', async t => {
   }
 
   await page.goto(origin + '/classes/1')
-  await page.getByText('我在本班累计新增 0 个释义').waitFor()
+  await button('班级信息').press('Enter')
+  await page.getByRole('dialog').getByText('累计新增 0 个释义').waitFor()
+  await page.keyboard.press('Escape')
+  await page.getByRole('dialog').waitFor({ state: 'hidden' })
   await page.getByRole('link', { name: 'The River' }).press('Enter')
   await button('开始阅读').click()
   await text.waitFor()
@@ -248,7 +251,10 @@ test('阅读原句问答（模拟接口）', async t => {
 
   await t.test('加入学习后返回班级，自动刷新累计数', async () => {
     await page.getByRole('link', { name: /返回任务列表/ }).press('Enter')
-    await page.getByText('我在本班累计新增 1 个释义').waitFor()
+    await button('班级信息').press('Enter')
+    await page.getByRole('dialog').getByText('累计新增 1 个释义').waitFor()
+    await page.keyboard.press('Escape')
+    await page.getByRole('dialog').waitFor({ state: 'hidden' })
     await page.getByRole('link', { name: 'The River' }).press('Enter')
     await button('开始阅读').click()
     await text.waitFor()
