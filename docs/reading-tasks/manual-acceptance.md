@@ -18,7 +18,7 @@
 
 ## 开始前
 
-- [ ] **P1 环境**　确认使用本地测试库。取卡需要 `generated_examples` 表，即使未接模型也要先确认表已存在。已有库缺表时执行一次 [003_generated_examples.sql](../../docker/pg/init-scripts/003_generated_examples.sql)。新库由 Compose 初始化。已有旧三句约束的库需执行一次 [004_single_example.sql](../../docker/pg/migrations/004_single_example.sql)。无需删除旧卷或重导词典。
+- [ ] **P1 环境**　确认使用本地测试库。取卡需要 `generated_examples` 表，即使未接模型也要确认表已存在。新库由 Compose 初始化。已有库缺表时执行一次 [003_generated_examples.sql](../../docker/pg/init-scripts/003_generated_examples.sql)。已有表时核对单句约束，无需删除旧卷或重导词典。
 - [ ] **P2 数据**　确认验收词典有 `bank` 的「银行」「河岸」和 `river` 的「河流」。已有词库时不要重复导入[演示词条](../../docker/pg/demo/reading.sql)。完整词库的释义和译文可能不同，按实际义项核对。
 - [ ] **P3 会话**　教师可使用本地 `teacher01`，初始密码 `12345678`（已有库不会自动更新密码，原密码不足 8 位时请注册新账号验收）。学生 A 建议用没有学习卡的新账号。学生 B 用于检查共享和隔离，可用尚未学过这两个义项的 `student01`，初始密码同上。用不同浏览器或独立用户配置隔离登录，两个普通标签页会共用会话。
 - [ ] **P4 模型**　按 [server/.env.example](../../server/.env.example) 核对服务端的 `OPENAI_BASE_URL`、`OPENAI_API_KEY`、`OPENAI_MODEL`。三项齐全时建议保留 `EXAMPLES_REVIEW=true`。修改后重启后端。先用下方虚构短文，真实调用可能计费。
@@ -38,11 +38,10 @@ docker compose -f docker/compose.yml up -d pg redis
 docker compose -f docker/compose.yml exec -T pg sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f /docker-entrypoint-initdb.d/003_generated_examples.sql'
 ```
 
-已有表时，先核对约束。仅当旧约束名为 `generated_examples_examples_check` 且要求数组长度为 3 时才执行第二条命令。新库或已有 `ck_generated_examples_single` 的库跳过升级。脚本用 `NOT VALID` 保留历史三句，新写入和替换必须只有一句。
+已有表时可只读检查约束。应看到 `ck_generated_examples_single` 已验证（`convalidated` 为 `t`），且数组长度必须为 1。重复执行建表脚本不会更新已有表。
 
 ```powershell
-'SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint WHERE conname IN (''generated_examples_examples_check'', ''ck_generated_examples_single'');' | docker compose -f docker/compose.yml exec -T pg sh -c 'psql -X -v ON_ERROR_STOP=1 -U $POSTGRES_USER -d $POSTGRES_DB'
-Get-Content -Raw -Encoding UTF8 docker/pg/migrations/004_single_example.sql | docker compose -f docker/compose.yml exec -T pg sh -c 'psql -X -v ON_ERROR_STOP=1 -U $POSTGRES_USER -d $POSTGRES_DB'
+'SELECT conname, convalidated, pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = ''public.generated_examples''::regclass AND contype = ''c'';' | docker compose -f docker/compose.yml exec -T pg sh -c 'psql -X -v ON_ERROR_STOP=1 -U $POSTGRES_USER -d $POSTGRES_DB'
 ```
 
 分别在两个终端启动服务。打开 Vite 输出的本地地址。

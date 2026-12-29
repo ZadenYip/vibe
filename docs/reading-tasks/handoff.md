@@ -22,16 +22,16 @@
 | --- | --- |
 | [#14](https://github.com/ZadenYip/vibe/pull/14) 和 [#15](https://github.com/ZadenYip/vibe/pull/15) | 已合并。`main` 与 `origin/main` 均为 `ef50b8c`。原长期集成分支已结束。浏览器标题随角色切换，班级卡片去掉重复标签，人数、班级说明和学生个人累计移至「班级信息」。 |
 | [#16](https://github.com/ZadenYip/vibe/pull/16) | 开放，`fix/study-statistics-tip` → `main`，`cb2e80f`。统计说明收进标题旁的 ⓘ，四张卡片分隔线保留。另一个提交移除了学习卡的「AI 简单例句」标签。 |
-| [#17](https://github.com/ZadenYip/vibe/pull/17) | 开放，`feat/single-study-example` → `main`。包含 #16 的两个提交，新增单句生成、复核、存储、取卡和展示，以及旧库升级脚本。 |
+| [#17](https://github.com/ZadenYip/vibe/pull/17) | 开放，`feat/single-study-example` → `main`。包含 #16 的两个提交，新增单句生成、复核、存储、取卡和展示。开发阶段只维护目标表结构。 |
 | [#7](https://github.com/ZadenYip/vibe/pull/7) | 部署草稿继续暂缓，目标仍为 `feature/reading-tasks`。保留相关分支。 |
 
 准备合并时，建议先用保留提交历史的方式合并 #16，再复核 #17 的差异、检查状态和 HEAD 后合并 #17。**两项都完成前保持本机运行单句版本。** 最后核对远端、快进本地 `main`，后续问题从最新主线开短期分支。交接本身未执行合并。
 
 ### 单句数据库升级已完成
 
-用户授权修改本机开发库的例句数量约束。已在隔离库验证后，对本机 Compose 的 `pg` 服务、`read` 库执行 [004_single_example.sql](../../docker/pg/migrations/004_single_example.sql)。**本机不要重复执行。**
+**本机已完成数据迁移及约束验证，无需重复执行。** 用户明确开发阶段直接维护初始化 SQL，按需迁移本机数据，正式上线时再考虑保留版本化迁移脚本。
 
-- 新约束 `ck_generated_examples_single` 要求新增或替换的 JSONB 数组长度为 1。`NOT VALID` 表示不追溯校验旧行，仍会校验新写入。升级前后都是 2 张卡、2 条评分记录和 1 组旧三句，未删数据。旧记录固定读取第一句，无需重新生成。
+- 2026-12-29 本机 Compose 的 `pg` 服务、`read` 库中，唯一一组旧三句已保留原先展示的第一句，生成时间未变。`ck_generated_examples_single` 已验证，表内 1 条记录、1 句，仍有 2 张卡、2 条评分记录。迁移前的原始记录仅备份在本机 `tmp/read-generated-examples-before-single-20261229-231008.json`，未提交。
 - 新库由 [003_generated_examples.sql](../../docker/pg/init-scripts/003_generated_examples.sql) 直接创建单句约束。其他旧库按[环境准备 P1](manual-acceptance.md#开始前)核对后处理。接口字段 `generatedExamples` 继续用数组，返回零或一句。首次建卡可复用共享例句，手动重新生成仅替换当前学生的个人例句。
 - 用户只要求高亮 AI 生成的英文目标词和对应译词。词典例句不高亮，阅读页原句选区高亮不变。不要恢复已撤回的 `6cf1916`。
 
@@ -93,6 +93,7 @@ git log -6 --oneline --decorate
 
 | 验证范围 | 结果 | 本机证据 |
 | --- | --- | --- |
+| 开发库迁移收尾 | 移除独立迁移 SQL 后重跑后端，220 项通过。隔离库直接用初始化表验证只允许写入一句，模型返回多句时不覆盖原句 | [单句约束测试](../../server/tests/v1/study/test_study_api.py) |
 | `0d7ce63` 单句复习 | 后端 219 项、学习页 24 项、师生联调 3 项通过。已验证旧三句兼容、拒绝多句写入、翻面位置、失败重试和评分后保留同一句 | [师生主流程联调](#师生主流程联调) |
 | `cb2e80f` 学习页 | 学习页 24 项通过。统计说明支持悬停、键盘和模拟触屏，例句标签已移除 | `tmp/study-tip-<宽度>.png` |
 | `d83ab7f` 班级信息 | 前端 73 项、师生联调 3 项通过。人数和学生个人累计移入弹窗 | `tmp/class-info-<角色>-<宽度>-opened.png` |

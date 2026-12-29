@@ -16,7 +16,7 @@
 
 ## 按义项生成简单例句
 
-取卡需要 `generated_examples` 表，即使未配置模型也会读取已保存的例句。新库随初始化脚本建表。已有库缺表时，在学习前执行 [003_generated_examples.sql](../../docker/pg/init-scripts/003_generated_examples.sql)。已有三句表时按[环境准备 P1](manual-acceptance.md#开始前)升级数量约束。无需重建数据库、重新导词典或重建卡片。按 [server/.env.example](../../server/.env.example) 配置原句问答与例句共用的三个 `OPENAI_*` 变量。任一项为空时跳过自动生成，隐藏手动入口。
+取卡需要 `generated_examples` 表，即使未配置模型也会读取已保存的例句。新库随初始化脚本建表。已有库缺表时，在学习前执行 [003_generated_examples.sql](../../docker/pg/init-scripts/003_generated_examples.sql)。已有表时按[环境准备 P1](manual-acceptance.md#开始前)核对单句约束。无需重建数据库、重新导词典或重建卡片。按 [server/.env.example](../../server/.env.example) 配置原句问答与例句共用的三个 `OPENAI_*` 变量。任一项为空时跳过自动生成，隐藏手动入口。
 
 1. 首次建卡事务提交后，FastAPI 在响应发出后执行后台任务。服务端按 `sense_id` 读取词条、词性、英中释义和至多三条词典参考句。重新生成时带上已缓存的例句以避免重复。请求不含学生身份、评分记录或来源文章，等待模型时不占用数据库连接。
 2. 每次只生成一句，要求英文语境足以判断指定词义。例句包含 6–15 个英文单词，除目标词外优先使用 CEFR A1–A2 常用词。程序校验数量、格式、中文译文、实际词形和目标词出现次数，用 simplemma 识别屈折变化。忽略大小写与标点后排除词典原句和已缓存的例句。

@@ -1,6 +1,5 @@
 import json
 from datetime import UTC, datetime
-from pathlib import Path
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -49,13 +48,9 @@ async def student(backend):
 ADD = "/v1/classes/1/readingTasks/1:addToLearning"
 STATISTICS = "/v1/study/statistics"
 GENERATE = "/v1/study:generateExamples"
-LEGACY_EXAMPLES = [
+EXAMPLES = [
     {"sentence": "I read law at a small college.", "targetForm": "read", "translation": "我在一所小学院攻读法律。"},
-    {"sentence": "She reads history at the local university.", "targetForm": "reads",
-     "translation": "她在当地大学读历史。", "targetTranslation": "读"},
-    {"sentence": "My brother went abroad to read English.", "targetForm": "read", "translation": "我哥哥出国攻读英语。"},
 ]
-EXAMPLES = LEGACY_EXAMPLES[:1]
 
 
 @pytest.fixture
@@ -92,7 +87,10 @@ async def test_single_example_shared_until_personal_regeneration(backend, studen
     assert (await client.post("/v1/study:review", json=request | {"rating": 1, "durationMs": 900})).status_code == 204
     assert (await current_card(client))["content"]["generatedExamples"] == EXAMPLES
 
-    personal = [LEGACY_EXAMPLES[1]]
+    personal = [
+        {"sentence": "She reads history at the local university.", "targetForm": "reads",
+         "translation": "她在当地大学读历史。", "targetTranslation": "读"},
+    ]
     provider.side_effect = [json.dumps({"examples": personal}), '{"accepted":true}']
     refreshed = await client.post(GENERATE, json=request | {"regenerate": True})
     assert refreshed.json()["generatedExamples"] == personal
@@ -110,24 +108,18 @@ async def test_single_example_shared_until_personal_regeneration(backend, studen
     assert provider.await_count == 4
 
 
-async def test_single_example_migration_keeps_legacy_rows_and_enforces_new_writes(backend, student, provider):
-    migration = Path(__file__).resolve().parents[4] / "docker/pg/migrations/004_single_example.sql"
+async def test_generated_examples_require_one_sentence(backend, student):
     insert = text("INSERT INTO generated_examples(def_id, examples) VALUES (:id, CAST(:data AS jsonb))")
-    async with backend.engine.connect() as db:
-        await db.execution_options(isolation_level="AUTOCOMMIT", no_parameters=True)
-        await db.exec_driver_sql("""
-            ALTER TABLE generated_examples DROP CONSTRAINT ck_generated_examples_single,
-            ADD CONSTRAINT generated_examples_examples_check
-            CHECK (jsonb_typeof(examples) = 'array' AND jsonb_array_length(examples) = 3)
-        """)
-        await db.execute(insert, {"id": 2, "data": json.dumps(LEGACY_EXAMPLES)})
-        await db.exec_driver_sql(migration.read_text(encoding="utf-8"))
-        assert await db.scalar(text("SELECT examples FROM generated_examples")) == LEGACY_EXAMPLES
-        for invalid in [[], LEGACY_EXAMPLES[:2], LEGACY_EXAMPLES]:
+    async with backend.engine.begin() as db:
+        for invalid in [[], EXAMPLES * 2, EXAMPLES * 3]:
             with pytest.raises(IntegrityError, match="ck_generated_examples_single"):
-                await db.execute(insert, {"id": 1, "data": json.dumps(invalid)})
-        await db.execute(insert, {"id": 1, "data": json.dumps(EXAMPLES)})
+                async with db.begin_nested():
+                    await db.execute(insert, {"id": 2, "data": json.dumps(invalid)})
+        await db.execute(insert, {"id": 2, "data": json.dumps(EXAMPLES)})
+        assert await db.scalar(text("SELECT examples FROM generated_examples WHERE def_id=2")) == EXAMPLES
 
+
+async def test_multiple_generated_sentences_do_not_replace_saved_example(backend, student, provider):
     client = backend.client
     assert (await client.post(ADD, json={"defId": 2})).status_code == 204
     card = await current_card(client)
@@ -135,8 +127,8 @@ async def test_single_example_migration_keeps_legacy_rows_and_enforces_new_write
     req = {"cardId": card["cardId"]}
     result = await client.post(GENERATE, json=req)
     assert result.json()["generatedExamples"] == EXAMPLES
-    assert not provider.await_count
-    provider.side_effect = [json.dumps({"examples": LEGACY_EXAMPLES}), json.dumps({"examples": LEGACY_EXAMPLES})]
+    assert provider.await_count == 2
+    provider.side_effect = [json.dumps({"examples": EXAMPLES * 3})] * 2
     assert (await client.post(GENERATE, json=req | {"regenerate": True})).status_code == 503
     assert (await current_card(client))["content"]["generatedExamples"] == EXAMPLES
     replacement = [{"sentence": "I plan to read maths at university.", "targetForm": "read", "translation": "我打算在大学读数学。"}]
@@ -144,7 +136,7 @@ async def test_single_example_migration_keeps_legacy_rows_and_enforces_new_write
     refreshed = await client.post(GENERATE, json=req | {"regenerate": True})
     assert refreshed.json()["generatedExamples"] == replacement
     async with backend.engine.connect() as db:
-        assert await db.scalar(text("SELECT examples FROM generated_examples WHERE card_id IS NULL AND def_id=2")) == LEGACY_EXAMPLES
+        assert await db.scalar(text("SELECT examples FROM generated_examples WHERE card_id IS NULL AND def_id=2")) == EXAMPLES
         assert await db.scalar(text("SELECT examples FROM generated_examples WHERE card_id IS NOT NULL")) == replacement
 
 
